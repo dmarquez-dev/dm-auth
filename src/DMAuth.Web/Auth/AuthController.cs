@@ -4,6 +4,7 @@ using DMAuth.Application.Features.Auth.Authorize;
 using DMAuth.Application.Features.Auth.DenyConsent;
 using DMAuth.Application.Features.Auth.ExchangeToken;
 using DMAuth.Application.Features.Auth.GetAuthorizationDetails;
+using DMAuth.Application.Features.Auth.GetConsentClient;
 using DMAuth.Application.Features.Auth.GetUserInfo;
 using DMAuth.Application.Features.Auth.GrantConsent;
 using DMAuth.Application.Features.Auth.RotateToken;
@@ -150,6 +151,39 @@ public sealed class AuthController(
 			fieldName = tokens.FormFieldName,
 			token = tokens.RequestToken,
 		});
+	}
+
+	/// <summary>
+	///		Resolves an OAuth 2.0 client identifier to the client's registered display name,
+	///		so the consent page can name the application requesting access.
+	///		An unknown or inactive client yields 404 without saying which of the two applies.
+	/// </summary>
+	/// <param name="clientId">
+	///		The public OAuth 2.0 client identifier, as it appears in the consent URL.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	[Authorize]
+	[HttpGet("consent/client")]
+	[ProducesResponseType<GetConsentClientResponse>(StatusCodes.Status200OK)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	public async Task<IActionResult> GetConsentClientAsync(
+		[FromQuery(Name = "client_id")] string clientId,
+		CancellationToken cancellationToken)
+	{
+		var query = new GetConsentClientQuery(clientId);
+
+		var result = await Mediator.Send(query, cancellationToken);
+
+		if (!result.IsSuccess)
+		{
+			return MapError(result);
+		}
+
+		return Ok(result.Value);
 	}
 
 	/// <summary>
