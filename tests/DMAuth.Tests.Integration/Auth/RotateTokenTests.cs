@@ -243,6 +243,46 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 		response.StatusCode.Should().Be(HttpStatusCode.OK);
 	}
 
+	[Fact]
+	public async Task RotateToken_WhenConfidentialClientSendsBasicCredentials_Returns200Ok()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rotbasicok-{suffix}@example.com",
+			$"rotbasicok-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+		var exchangeJson = await ExchangeCodeAsync(
+			httpClient,
+			oauthClientId,
+			code,
+			clientSecret);
+		var refreshToken = exchangeJson.GetProperty("refresh_token").GetString()!;
+
+		using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
+		{
+			Content = new FormUrlEncodedContent(
+			[
+				new("grant_type", "refresh_token"),
+				new("refresh_token", refreshToken),
+			]),
+		};
+		request.Headers.TryAddWithoutValidation(
+			"Authorization",
+			ClientSecretBasicHeader.Create(oauthClientId, clientSecret));
+
+		// Act
+		var response = await httpClient.SendAsync(request, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("refresh_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
 	private async Task<(string OAuthClientId, string ClientSecret)> RegisterConfidentialClientAsync(
 		HttpClient httpClient)
 	{
