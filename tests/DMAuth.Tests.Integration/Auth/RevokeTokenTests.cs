@@ -142,6 +142,9 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 			new("code_challenge_method", "S256"),
 			new("scope", "openid"),
 			new("scope", "offline_access"),
+			await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+				httpClient,
+				TestCancellationToken),
 		]);
 
 		var response = await httpClient.PostAsync("/connect/consent", formData, TestCancellationToken);

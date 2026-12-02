@@ -1,0 +1,196 @@
+# frozen: 20261202-0008-consent-flow-hardening, Gate 2
+#
+# HTTP boundary between T2 (API, src/DMAuth.Web) and T3 (SPA, src/DMAuth.Client).
+# Only the operations and behaviours this session adds or changes are declared here;
+# every response not listed keeps its behaviour at base 15a5790.
+#
+# Runtime declarations and their source homes:
+#   - ConsentAntiforgeryToken (TypeScript, the 200 body of getConsentAntiforgeryToken):
+#     src/DMAuth.Client/src/types/oauth.ts, owned by T3. The SPA imports it from there.
+#   - The C# side returns an anonymous object of the same shape; no Web response type is declared.
+#   - The antiforgery form field name is NOT a shared constant: the SPA reads it from
+#     ConsentAntiforgeryToken.fieldName at runtime and uses that value as the hidden input's name.
+#
+# Cookies: the antiforgery cookie is named dm_auth_antiforgery, HttpOnly, Secure
+# (CookieSecurePolicy.Always), SameSite=None, Path=/. It travels with the session cookie
+# dm_auth_session on the cross-site native form POSTs below.
+#
+# Setting: Client:BaseUrl (string, non-secret). Empty, or an absolute http/https URL.
+# Any other non-empty value fails host startup with
+# Microsoft.Extensions.Options.OptionsValidationException.
+
+openapi: 3.1.0
+info:
+  title: DM Auth consent flow (session contract)
+  version: 20261202-0008
+paths:
+  /connect/authorize:
+    get:
+      operationId: authorize
+      summary: Unchanged validation; only the Location of the two SPA redirects changes.
+      description: |
+        Let B be Client:BaseUrl with any trailing "/" removed ("" when the setting is empty).
+        Unauthenticated: 302, Location = B + "/login?returnUrl=" + url-encoded absolute
+        authorize URL (the request's display URL, as at base).
+        Authenticated, consent required: 302, Location = B + "/consent" + query string with
+        client_id, redirect_uri, scope (space-joined), state, code_challenge,
+        code_challenge_method, and nonce only when the request carried a non-empty nonce.
+        With Client:BaseUrl empty the two Locations are "/login?..." and "/consent?..." exactly
+        as at base. No Location ever contains "//login" or "//consent" after the scheme.
+        All other responses (400, 403, 404, 302 to redirect_uri with code) are unchanged.
+      responses:
+        "302":
+          description: See description.
+
+  /connect/consent/antiforgery:
+    get:
+      operationId: getConsentAntiforgeryToken
+      summary: Issues the synchronizer token the SPA puts in the consent and deny forms.
+      description: |
+        Requires the cookie session (dm_auth_session). Sets or refreshes the
+        dm_auth_antiforgery cookie. The token is bound to the signed-in user: a token issued
+        to one user is rejected on a POST made with another user's session.
+        The SPA calls it with credentials (axios withCredentials) through apiClient.
+      responses:
+        "200":
+          description: Token issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentAntiforgeryToken"
+        "401":
+          description: No authenticated session. Empty body (cookie handler's OnRedirectToLogin).
+
+  /connect/consent:
+    post:
+      operationId: grantConsent
+      summary: Existing approve endpoint, now antiforgery-protected.
+      description: |
+        Native form POST (application/x-www-form-urlencoded) so the browser follows the 302.
+        Authentication is evaluated first (401). A request without a valid antiforgery
+        token then receives 400 and never reaches the GrantConsent handler, so it never
+        receives a 302, a 403 or a 404. (Framework model-binding 400s may precede the
+        antiforgery check; they are 400 either way.)
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, scope, redirect_uri, state, code_challenge, code_challenge_method, __RequestVerificationToken]
+              properties:
+                client_id: { type: string }
+                scope:
+                  description: One form value per granted scope (repeated key).
+                  type: array
+                  items: { type: string }
+                redirect_uri: { type: string }
+                state: { type: string }
+                code_challenge: { type: string }
+                code_challenge_method: { type: string }
+                nonce: { type: string, description: Optional. }
+                __RequestVerificationToken:
+                  type: string
+                  description: ConsentAntiforgeryToken.token, under the name ConsentAntiforgeryToken.fieldName.
+      responses:
+        "302":
+          description: Unchanged. Location = redirect_uri with code and state appended.
+        "400":
+          description: |
+            Antiforgery token missing, malformed, or issued for another user or another
+            antiforgery cookie: body { "message": string }. Existing 400 cases unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: No authenticated session (unchanged).
+        "403":
+          description: Unchanged (inactive client), reached only with a valid token.
+        "404":
+          description: Unchanged (unknown client), reached only with a valid token.
+
+  /connect/consent/deny:
+    post:
+      operationId: denyConsent
+      summary: Records nothing; redirects the browser to a registered redirect URI with access_denied.
+      description: |
+        Native form POST (application/x-www-form-urlencoded), authenticated with the cookie
+        session, antiforgery-protected exactly like grantConsent.
+        Authentication is evaluated first (401). A request without a valid antiforgery
+        token then receives 400 and DenyConsentCommand is never sent. With a valid token:
+        DenyConsentCommand validation (400) -> handler (404 / 403 / 400) -> 302.
+        (Framework model-binding 400s may precede the antiforgery check; they are 400 either way.)
+        No failure response is a redirect; no response carries a Location to an
+        unregistered or malformed URI. The endpoint writes nothing and is safe to repeat.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, redirect_uri, state, __RequestVerificationToken]
+              properties:
+                client_id: { type: string }
+                redirect_uri: { type: string }
+                state: { type: string }
+                __RequestVerificationToken:
+                  type: string
+                  description: ConsentAntiforgeryToken.token, under the name ConsentAntiforgeryToken.fieldName.
+      responses:
+        "302":
+          description: |
+            Location = redirect_uri with these query parameters appended, keeping any query
+            redirect_uri already has (QueryHelpers.AddQueryString semantics, as the code
+            redirect uses): error=access_denied,
+            error_description=The user denied the authorization request., state=<state>.
+        "400":
+          description: |
+            One of: antiforgery token missing or invalid { "message": string };
+            validation failure (client_id empty or wrong prefix, redirect_uri empty, state empty)
+            { "message": string, "errors": object };
+            redirect_uri not registered for the client, exact ordinal match, which includes any
+            malformed URI { "message": string }.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          description: No authenticated session. Empty body.
+        "403":
+          description: Client inactive. Body is ErrorMessage without errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No client with client_id. Body is ErrorMessage without errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+components:
+  schemas:
+    ConsentAntiforgeryToken:
+      type: object
+      additionalProperties: false
+      required: [fieldName, token]
+      properties:
+        fieldName:
+          type: string
+          description: The form field name the token is posted under. Value "__RequestVerificationToken". Never null.
+        token:
+          type: string
+          description: The antiforgery request token. Never null or empty.
+    ErrorMessage:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          description: Present only on validation failures.
+          additionalProperties:
+            type: array
+            items: { type: string }

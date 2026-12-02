@@ -1,0 +1,49 @@
+{
+  "id": "20261202-0008-consent-flow-hardening",
+  "name": "consent-flow-hardening",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "started": "2026-12-02T00:08:57Z",
+  "ended": "2026-12-02T02:47:02Z",
+  "parent": null,
+  "children": [],
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Harden the authorize, sign-in and consent leg of DM Auth for external applications that start the flow at the API host. AuthController's sign-in and consent redirects are built from a declared Client:BaseUrl setting (empty keeps today's API-relative paths) so a browser starting at /connect/authorize reaches the SPA. Deny moves to the server: it redirects with error=access_denied and state only to a redirect URI registered for the client, and never redirects for an unregistered or malformed one. POST /connect/consent (and the Deny post) reject a request without a valid ASP.NET Core antiforgery token, fetched by the SPA from an authenticated API endpoint and posted as a hidden form field, with a SameSite=None cookie so it works cross-origin. Every /connect/token response carries Cache-Control: no-store and Pragma: no-cache. Each fix gets a test that fails before it and passes after; the four backlog rows (:12, :13, :21, :146) are removed at Gate 3.",
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "bc78d3ee-3eff-42b3-83f6-25b57de15373",
+      "sir": "1.0.62",
+      "started": "2026-12-02T00:08:57Z",
+      "ended": "2026-12-02T00:14:29Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "d65435ed-414c-41b1-b48d-0cd7094ffb84",
+      "sir": "1.0.62",
+      "started": "2026-12-02T00:15:25Z",
+      "ended": "2026-12-02T00:47:39Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "f8bfaa63-faae-4aa3-a6d3-f34327254b2c",
+      "sir": "1.0.62",
+      "started": "2026-12-02T00:50:49Z",
+      "ended": "2026-12-02T01:45:17Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "23754fd4-18f0-4c81-b7e6-23edf76f644f",
+      "sir": "1.0.62",
+      "started": "2026-12-02T01:52:18Z",
+      "ended": "2026-12-02T02:47:02Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 3, "reviewRounds": 0 },
+  "pushed": true
+}

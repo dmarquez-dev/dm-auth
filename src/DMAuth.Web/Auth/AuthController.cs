@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using DMAuth.Application.Features.Auth.Authorize;
+using DMAuth.Application.Features.Auth.DenyConsent;
 using DMAuth.Application.Features.Auth.ExchangeToken;
 using DMAuth.Application.Features.Auth.GetAuthorizationDetails;
 using DMAuth.Application.Features.Auth.GetUserInfo;
@@ -9,7 +10,9 @@ using DMAuth.Application.Features.Auth.RevokeToken;
 using DMAuth.Web.Auth.Requests;
 using DMAuth.Web.Common;
 using DMAuth.Web.Common.CurrentUser;
+using DMAuth.Web.Common.Settings;
 using MediatR;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Extensions;
@@ -22,12 +25,34 @@ namespace DMAuth.Web.Auth;
 /// <summary>
 ///		Handles OAuth 2.0 and OpenID Connect protocol endpoints.
 /// </summary>
+/// <param name="mediator">
+///		The mediator used to dispatch commands and queries.
+/// </param>
+/// <param name="currentUserService">
+///		The service that exposes the signed-in user of the current request.
+/// </param>
+/// <param name="antiforgery">
+///		The antiforgery service that issues and validates the consent form tokens.
+/// </param>
+/// <param name="clientSettings">
+///		The single-page application settings that locate the login and consent pages.
+/// </param>
 [Route("connect")]
 public sealed class AuthController(
 	IMediator mediator,
-	ICurrentUserService currentUserService)
+	ICurrentUserService currentUserService,
+	IAntiforgery antiforgery,
+	ClientSettings clientSettings)
 		: ApiControllerBase(mediator)
 {
+	private const string InvalidAntiforgeryTokenMessage =
+		"The antiforgery token is missing or invalid.";
+
+	private const string AccessDeniedDescription =
+		"The user denied the authorization request.";
+
+	private readonly string _clientBaseUrl = clientSettings.BaseUrl.TrimEnd('/');
+
 	/// <summary>
 	///		Validates an OAuth 2.0 authorization request and orchestrates the redirect flow:
 	///		unauthenticated users are sent to the login page, authenticated users with insufficient
@@ -69,7 +94,7 @@ public sealed class AuthController(
 		if (!currentUserService.IsAuthenticated)
 		{
 			var returnUrl = QueryString.Create("returnUrl", Request.GetDisplayUrl());
-			return Redirect($"/login{returnUrl}");
+			return Redirect($"{_clientBaseUrl}/login{returnUrl}");
 		}
 
 		var detailsQuery = new GetAuthorizationDetailsQuery(
@@ -103,8 +128,29 @@ public sealed class AuthController(
 	}
 
 	/// <summary>
+	///		Issues the antiforgery token the consent page posts with its approve and deny forms,
+	///		and sets or refreshes the antiforgery cookie the token is paired with.
+	///		The token is bound to the signed-in user.
+	/// </summary>
+	[Authorize]
+	[HttpGet("consent/antiforgery")]
+	[ProducesResponseType(StatusCodes.Status200OK)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	public IActionResult GetConsentAntiforgeryToken()
+	{
+		var tokens = antiforgery.GetAndStoreTokens(HttpContext);
+
+		return Ok(new
+		{
+			fieldName = tokens.FormFieldName,
+			token = tokens.RequestToken,
+		});
+	}
+
+	/// <summary>
 	///		Records the user's consent selection and issues an authorization code,
 	///		redirecting to the client's redirect URI.
+	///		A request without a valid antiforgery token is rejected before consent is recorded.
 	/// </summary>
 	/// <param name="request">
 	///		The consent form fields submitted from the consent page.
@@ -122,6 +168,11 @@ public sealed class AuthController(
 		[FromForm] GrantConsentRequest request,
 		CancellationToken cancellationToken)
 	{
+		if (!await antiforgery.IsRequestValidAsync(HttpContext))
+		{
+			return BadRequest(new { message = InvalidAntiforgeryTokenMessage });
+		}
+
 		return await GrantConsentAsync(
 			new GrantConsentCommand(
 				currentUserService.UserId,
@@ -153,8 +204,57 @@ public sealed class AuthController(
 	}
 
 	/// <summary>
+	///		Records nothing and redirects the browser to the client's registered redirect URI
+	///		with an <c>access_denied</c> error, after verifying the client and the redirect URI.
+	///		A request without a valid antiforgery token is rejected before the client is looked up.
+	/// </summary>
+	/// <param name="request">
+	///		The deny form fields submitted from the consent page.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	[Authorize]
+	[HttpPost("consent/deny")]
+	[ProducesResponseType(StatusCodes.Status302Found)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
+	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	public async Task<IActionResult> DenyConsentAsync(
+		[FromForm] DenyConsentRequest request,
+		CancellationToken cancellationToken)
+	{
+		if (!await antiforgery.IsRequestValidAsync(HttpContext))
+		{
+			return BadRequest(new { message = InvalidAntiforgeryTokenMessage });
+		}
+
+		var command = new DenyConsentCommand(
+			request.OAuthClientId,
+			request.RedirectUri,
+			request.State);
+
+		var result = await Mediator.Send(command, cancellationToken);
+
+		if (!result.IsSuccess)
+		{
+			return MapError(result);
+		}
+
+		return Redirect(QueryHelpers.AddQueryString(
+			command.RedirectUri,
+			[
+				new KeyValuePair<string, string?>("error", "access_denied"),
+				new KeyValuePair<string, string?>("error_description", AccessDeniedDescription),
+				new KeyValuePair<string, string?>("state", command.State),
+			]));
+	}
+
+	/// <summary>
 	///		Issues tokens by dispatching to the appropriate handler based on <c>grant_type</c>.
 	///		Supports <c>authorization_code</c> (code exchange) and <c>refresh_token</c> (rotation).
+	///		Every response it returns carries no-store, so no cache keeps a token.
 	/// </summary>
 	/// <param name="request">
 	///		The token request form fields.
@@ -164,6 +264,7 @@ public sealed class AuthController(
 	/// </param>
 	[HttpPost("token")]
 	[Consumes("application/x-www-form-urlencoded")]
+	[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 	[ProducesResponseType(StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -270,7 +371,7 @@ public sealed class AuthController(
 		return Ok(result.Value);
 	}
 
-	private static string BuildConsentUrl(AuthorizeResponse validated)
+	private string BuildConsentUrl(AuthorizeResponse validated)
 	{
 		var pairs = new List<KeyValuePair<string, StringValues>>
 		{
@@ -287,7 +388,7 @@ public sealed class AuthController(
 			pairs.Add(new KeyValuePair<string, StringValues>("nonce", validated.Nonce));
 		}
 
-		return $"/consent{QueryString.Create(pairs)}";
+		return $"{_clientBaseUrl}/consent{QueryString.Create(pairs)}";
 	}
 
 	private static string BuildCodeRedirectUrl(

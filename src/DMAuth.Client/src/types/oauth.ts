@@ -16,3 +16,9 @@ export interface ConsentRequest {
   codeChallenge: string
   codeChallengeMethod: string
 }
+
+/** The 200 body of GET /connect/consent/antiforgery (contract: ConsentAntiforgeryToken). */
+export interface ConsentAntiforgeryToken {
+  fieldName: string
+  token: string
+}

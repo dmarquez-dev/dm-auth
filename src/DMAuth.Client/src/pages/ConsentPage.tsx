@@ -1,6 +1,9 @@
 import { useSearchParams, Navigate } from 'react-router-dom'
 
+import { useQuery } from '@tanstack/react-query'
+
 import { apiUrl } from '../api/client'
+import { consentApi } from '../api/consentApi'
 import { useAuth } from '../auth/useAuth'
 
 const SCOPE_DESCRIPTIONS: Record<string, { label: string; description: string }> = {
@@ -36,6 +39,13 @@ export function ConsentPage() {
 
   const requestedScopes = scope.split(' ').filter(Boolean)
 
+  const { data: antiforgery, isError: antiforgeryFailed } = useQuery({
+    queryKey: ['consent', 'antiforgery'],
+    queryFn: () => consentApi.getAntiforgeryToken().then(response => response.data),
+    enabled: isAuthenticated,
+  })
+  const formsReady = antiforgery !== undefined
+
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -57,14 +67,6 @@ export function ConsentPage() {
         </div>
       </div>
     )
-  }
-
-  const handleDeny = () => {
-    const url = new URL(redirectUri)
-    url.searchParams.set('error', 'access_denied')
-    url.searchParams.set('error_description', 'The user denied the authorization request.')
-    url.searchParams.set('state', state)
-    window.location.href = url.toString()
   }
 
   return (
@@ -119,6 +121,12 @@ export function ConsentPage() {
             <span className="font-medium text-gray-600">{user?.displayName ?? user?.email}</span>
           </p>
 
+          {antiforgeryFailed ? (
+            <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              Could not prepare the consent request. Reload the page to try again.
+            </p>
+          ) : null}
+
           {/* Approve — native form POST so the browser follows the 302 redirect */}
           <form method="post" action={apiUrl('/connect/consent')} aria-label="Approve access" className="mb-3">
             <input type="hidden" name="client_id" value={clientId} />
@@ -130,22 +138,36 @@ export function ConsentPage() {
             <input type="hidden" name="code_challenge" value={codeChallenge} />
             <input type="hidden" name="code_challenge_method" value={codeChallengeMethod} />
             {nonce && <input type="hidden" name="nonce" value={nonce} />}
+            {antiforgery ? (
+              <input type="hidden" name={antiforgery.fieldName} value={antiforgery.token} />
+            ) : null}
 
             <button
               type="submit"
-              className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors"
+              disabled={!formsReady}
+              className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
               Allow access
             </button>
           </form>
 
-          <button
-            type="button"
-            onClick={handleDeny}
-            className="w-full rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors"
-          >
-            Deny
-          </button>
+          {/* Deny — native form POST; the server validates redirect_uri and redirects with access_denied */}
+          <form method="post" action={apiUrl('/connect/consent/deny')} aria-label="Deny access">
+            <input type="hidden" name="client_id" value={clientId} />
+            <input type="hidden" name="redirect_uri" value={redirectUri} />
+            <input type="hidden" name="state" value={state} />
+            {antiforgery ? (
+              <input type="hidden" name={antiforgery.fieldName} value={antiforgery.token} />
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={!formsReady}
+              className="w-full rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Deny
+            </button>
+          </form>
         </div>
       </div>
     </div>

@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { ConsentPage } from './ConsentPage'
 import { renderWithProviders } from '../test/renderWithProviders'
+import { consentApi } from '../api/consentApi'
 import type { User } from '../types/auth'
+
+vi.mock('../api/consentApi', () => ({
+  consentApi: {
+    getAntiforgeryToken: vi.fn(),
+  },
+}))
 
 vi.mock('../api/authApi', () => ({
   authApi: {
@@ -31,6 +38,8 @@ const VALID_PARAMS =
   '&code_challenge=challenge' +
   '&code_challenge_method=S256'
 
+const ANTIFORGERY_TOKEN = { fieldName: '__RequestVerificationToken', token: 'tok-123' }
+
 const setup = (url: string, user: User | null | undefined = testUser) =>
   renderWithProviders(
     <Routes>
@@ -41,7 +50,10 @@ const setup = (url: string, user: User | null | undefined = testUser) =>
   )
 
 describe('ConsentPage', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(consentApi.getAntiforgeryToken).mockResolvedValue({ data: ANTIFORGERY_TOKEN } as never)
+  })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
@@ -95,7 +107,47 @@ describe('ConsentPage', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument()
   })
 
-  it('clicking Deny sets window.location.href to the redirect_uri with error=access_denied', async () => {
+  it('fetches the antiforgery token exactly once for an authenticated user', async () => {
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    const allowButton = screen.getByRole('button', { name: /allow access/i })
+    await waitFor(() => expect(allowButton).toBeEnabled())
+    expect(consentApi.getAntiforgeryToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('navigates an unauthenticated user to /login without fetching the antiforgery token', async () => {
+    setup(`/consent${VALID_PARAMS}`, null)
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(consentApi.getAntiforgeryToken).not.toHaveBeenCalled()
+  })
+
+  it('puts the antiforgery token in the approve form under its field name', async () => {
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    const approveForm = screen.getByRole('form', { name: /approve access/i })
+    await waitFor(() =>
+      expect(approveForm).toHaveFormValues({ __RequestVerificationToken: 'tok-123' }))
+  })
+
+  it('posts the deny form to the API deny endpoint', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test/')
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    const denyForm = screen.getByRole('form', { name: /deny access/i })
+    expect(denyForm).toHaveAttribute('action', 'https://api.example.test/connect/consent/deny')
+    expect(denyForm).toHaveAttribute('method', 'post')
+  })
+
+  it('submits client_id, redirect_uri, state and the antiforgery token with the deny form', async () => {
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    const denyForm = screen.getByRole('form', { name: /deny access/i })
+    await waitFor(() =>
+      expect(denyForm).toHaveFormValues({
+        client_id: 'my-app',
+        redirect_uri: 'http://localhost/cb',
+        state: 'abc123',
+        __RequestVerificationToken: 'tok-123',
+      }))
+  })
+
+  it('clicking Deny never assigns window.location.href', async () => {
     const user = userEvent.setup()
     let navigatedTo = ''
     vi.stubGlobal('location', {
@@ -106,10 +158,42 @@ describe('ConsentPage', () => {
     })
 
     setup(`/consent${VALID_PARAMS}`, testUser)
-    await user.click(screen.getByRole('button', { name: /deny/i }))
+    const denyButton = screen.getByRole('button', { name: /deny/i })
+    await waitFor(() => expect(denyButton).toBeEnabled())
+    await user.click(denyButton)
 
-    expect(navigatedTo).toContain('http://localhost/cb')
-    expect(navigatedTo).toContain('error=access_denied')
-    expect(navigatedTo).toContain('state=abc123')
+    expect(navigatedTo).toBe('')
+  })
+
+  it('disables the Allow access button while the antiforgery token is loading', () => {
+    vi.mocked(consentApi.getAntiforgeryToken).mockReturnValueOnce(new Promise(() => {}))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    expect(screen.getByRole('button', { name: /allow access/i })).toBeDisabled()
+  })
+
+  it('disables the Deny button while the antiforgery token is loading', () => {
+    vi.mocked(consentApi.getAntiforgeryToken).mockReturnValueOnce(new Promise(() => {}))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    expect(screen.getByRole('button', { name: /deny/i })).toBeDisabled()
+  })
+
+  it('shows an alert when the antiforgery token cannot be fetched', async () => {
+    vi.mocked(consentApi.getAntiforgeryToken).mockRejectedValueOnce(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('disables the Allow access button when the antiforgery token cannot be fetched', async () => {
+    vi.mocked(consentApi.getAntiforgeryToken).mockRejectedValueOnce(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: /allow access/i })).toBeDisabled()
+  })
+
+  it('disables the Deny button when the antiforgery token cannot be fetched', async () => {
+    vi.mocked(consentApi.getAntiforgeryToken).mockRejectedValueOnce(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: /deny/i })).toBeDisabled()
   })
 })

@@ -1,0 +1,124 @@
+{
+  "session": "20261202-0008-consent-flow-hardening",
+  "updatedAt": "2026-12-02T02:20:48Z",
+  "worktree": "/c/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261202-0008-consent-flow-hardening",
+  "branch": "fix/consent-flow-hardening",
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "15a5790d8dc25a10db8e59ba79f7496a2ead585e", "commit": "d149d9e0b6f2601e59ea761dd65c4d3ec1a3206c", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "d149d9e0b6f2601e59ea761dd65c4d3ec1a3206c", "commit": "c60ba722b8777e99e0a55d6c0a5bb1538610d2e4", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "startRef": "15a5790d8dc25a10db8e59ba79f7496a2ead585e", "commit": "76ab67e7e6ca96c842f0f5be55ae342bc5d1f767", "model": "opus" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How wide should this unit be?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "The 4 rows: :146 AuthController SPA redirects, :12 FE-001 server-side Deny, :13 FE-002/IW-002 consent CSRF, :21 IW-003 token no-store (asked inside Gate 1).",
+      "options": [
+        {
+          "summary": "The 4 rows: :146, :12, :13, :21",
+          "rationale": "Closes every defect on the authorize, sign-in and consent leg an external client walks, plus token no-store.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "2 rows: :146 and :12",
+          "rationale": "Smallest unit that makes the flow reach the SPA and validates Deny; leaves CSRF and no-store for later.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "6 rows: the 4 plus :147 client_secret_basic and :6 DA-004 revoke client binding",
+          "rationale": "Also closes the token-endpoint auth gap and revoke binding, at the cost of a larger session.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "taskId": "T2",
+      "question": "Criterion 12 says IntegrationTestFactory 'relaxes only the antiforgery cookie's SecurePolicy'; T2 also pins Client:BaseUrl to empty in the factory (IntegrationTestFactory.cs:58) because the factory host runs in Development and loads the http://localhost:5173 value criterion 2 requires, without which criterion 8's default-host premise fails. Does 'only' forbid that second factory change?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Amend criterion 12 to name both factory changes (antiforgery SecurePolicy relaxation and the Client:BaseUrl pin); keep the code as is.",
+      "options": [
+        {
+          "summary": "Amend criterion 12 to name both factory changes; keep the code",
+          "rationale": "The frozen record then matches the code, so a later session does not read 'only' as a ban; no code change.",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261202-0008-consent-flow-hardening/manifest.json", "tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs"] }
+        },
+        {
+          "summary": "Confirm 'only' limits which antiforgery option is relaxed; accept the pin, no amendment",
+          "rationale": "The pin restores exactly the empty value appsettings.json declares and derived hosts override it; no code or record change.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs"] }
+        },
+        {
+          "summary": "Remove the pin; the two preserved tests build a derived host with Client:BaseUrl empty, and criterion 8 is amended",
+          "rationale": "Keeps the factory minimal, at the cost of a revision round and a second amendment to criterion 8's 'on the default host'.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "question": "Gate 3 human checks H1 and H2 were blocked: the dev database behind kv-dmauth-dev lacked the DataProtectionKeys table, because migration 20260506171955_AddDataProtectionKeys (pre-existing, not this session's) had never been applied, so sign-in could not issue cookies. Apply the pending migration to the shared dev database and retry, or carry H1 and H2 to the backlog unmade?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "The user asked the session to drive the migration. `dotnet ef migrations list` showed only 20260506171955_AddDataProtectionKeys pending; `dotnet ef database update` (project src/DMAuth.Infrastructure, startup project src/DMAuth.Web, in the worktree) applied it, creating the DataProtectionKeys table. Then the user retried the checks.",
+      "options": [
+        {
+          "summary": "Migrate the dev database and retry H1 and H2",
+          "rationale": "The migration only creates DataProtectionKeys, which the API's key ring needs before any sign-in, session or antiforgery cookie can be issued.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Infrastructure/Migrations/20260506171955_AddDataProtectionKeys.cs"] }
+        },
+        {
+          "summary": "Carry H1 and H2 to the backlog unmade",
+          "rationale": "Leaves the shared dev database untouched; coverage item 14 stays unverified at this gate.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T2 criterion 12: IntegrationTestFactory relaxes only the antiforgery cookie's SecurePolicy to SameAsRequest, beside the existing session-cookie override.",
+      "after": "T2 criterion 12: IntegrationTestFactory adds two host overrides: the antiforgery cookie's SecurePolicy relaxed to SameAsRequest, and Client:BaseUrl set to empty with UseSetting because the Development host loads appsettings.Development.json.",
+      "inFlight": []
+    }
+  ],
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "at 15a5790 in the worktree: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj",
+      "runnable": true,
+      "probe": "at 15a5790 in the worktree: Passed! - Failed: 0, Passed: 250, Skipped: 0, Total: 250"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+      "runnable": true,
+      "probe": "at 15a5790 in the worktree: Passed! - Failed: 0, Passed: 115, Skipped: 0, Total: 115"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "re-probed at c60ba72 in the worktree at Gate 3: Test Files 17 passed (17), Tests 152 passed (152)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "re-probed at c60ba72 in the worktree at Gate 3: exit=1, 12 problems (4 errors, 8 warnings), pre-existing in files no task owns"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "re-probed at c60ba72 in the worktree at Gate 3: exit=0, built"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 3, "reviewRounds": 0 }
+}

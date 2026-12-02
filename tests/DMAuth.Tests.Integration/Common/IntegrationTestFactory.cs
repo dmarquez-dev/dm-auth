@@ -1,9 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.Json;
 using DMAuth.Application.Common.Settings;
 using DMAuth.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -47,6 +51,12 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 		// sees before the builder is built; ConfigureAppConfiguration would apply too late.
 		builder.UseSetting("KeyVault:Enabled", "false");
 
+		// The test host runs in the Development environment, whose appsettings file points
+		// Client:BaseUrl at the local SPA dev server. Pin the empty default appsettings.json
+		// declares, so the default host redirects to relative /login and /consent paths.
+		// A test of a non-default base URL sets its own value with UseSetting on a derived host.
+		builder.UseSetting("Client:BaseUrl", string.Empty);
+
 		// ConfigureTestServices runs after the app's own ConfigureServices, ensuring
 		// our overrides take effect after SQL Server is registered by the app.
 		builder.ConfigureTestServices(services =>
@@ -65,6 +75,11 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 			services.Configure<CookieAuthenticationOptions>(
 				CookieAuthenticationDefaults.AuthenticationScheme,
 				options => options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
+
+			// Allow the antiforgery cookie to be issued over HTTP in the test server.
+			// DefaultAntiforgery refuses to issue a SecurePolicy.Always cookie on an http:// request.
+			services.Configure<AntiforgeryOptions>(options =>
+				options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 
 			// Replace the production JwtSettings singleton with a test-specific configuration
 			// that has a valid RSA key so TokenService can sign JWTs during token endpoint tests.
@@ -140,5 +155,36 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 			cancellationToken);
 
 		return client;
+	}
+
+	/// <summary>
+	///		Requests a consent antiforgery token with the session held by
+	///		<paramref name="httpClient"/>, which also stores the antiforgery cookie in its
+	///		cookie container, and returns the form field that carries the token.
+	/// </summary>
+	/// <param name="httpClient">
+	///		An authenticated client whose session the token is bound to.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The form field name and the token value, ready to append to a consent form.
+	/// </returns>
+	public static async Task<KeyValuePair<string, string>> GetConsentAntiforgeryFieldAsync(
+		HttpClient httpClient,
+		CancellationToken cancellationToken = default)
+	{
+		var response = await httpClient.GetAsync(
+			"/connect/consent/antiforgery",
+			cancellationToken);
+
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+		var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+		return new KeyValuePair<string, string>(
+			body.GetProperty("fieldName").GetString()!,
+			body.GetProperty("token").GetString()!);
 	}
 }

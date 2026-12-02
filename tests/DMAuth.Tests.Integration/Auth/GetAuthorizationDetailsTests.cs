@@ -143,6 +143,10 @@ public class GetAuthorizationDetailsTests(IntegrationTestFactory factory)
 			formFields.Add(new("scope", scope));
 		}
 
+		formFields.Add(await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+			httpClient,
+			TestCancellationToken));
+
 		await httpClient.PostAsync(
 			"/connect/consent",
 			new FormUrlEncodedContent(formFields),
