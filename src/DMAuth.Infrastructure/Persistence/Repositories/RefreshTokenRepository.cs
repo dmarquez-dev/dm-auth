@@ -34,4 +34,21 @@ public sealed class RefreshTokenRepository(DmAuthDbContext dbContext)
 			token.Revoke();
 		}
 	}
+
+	/// <inheritdoc />
+	public async Task RevokeByUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken)
+	{
+		var tokens = await DbContext.RefreshTokens
+			.Where(token =>
+				token.UserId == userId
+				&& token.RevokedAt == null)
+			.ToListAsync(cancellationToken);
+
+		foreach (var token in tokens)
+		{
+			token.Revoke();
+		}
+	}
 }

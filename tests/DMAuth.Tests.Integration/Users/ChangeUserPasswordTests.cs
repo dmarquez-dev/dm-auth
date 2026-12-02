@@ -1,3 +1,8 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DMAuth.Application.Features.Clients.Register;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,6 +17,9 @@ namespace DMAuth.Tests.Integration.Users;
 public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 	: IntegrationTestBase, IClassFixture<IntegrationTestFactory>
 {
+	private const string TestRedirectUri = "https://example.com/callback";
+	private static readonly string CodeVerifier = new('v', 43);
+
 	[Fact]
 	public async Task ChangePassword_WithValidCredentials_Returns204NoContent()
 	{
@@ -60,5 +68,143 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 			TestCancellationToken);
 
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+	}
+
+	[Fact]
+	public async Task ChangePassword_WithValidCredentials_RevokesOutstandingRefreshTokens()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"changepwrt-{suffix}@example.com",
+			$"changepwrt-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
+
+		// Act
+		var changeResponse = await httpClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "Secure1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		var rotateResponse = await RotateRawAsync(httpClient, oauthClientId, refreshToken);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+	}
+
+	[Fact]
+	public async Task ChangePassword_WithWrongCurrentPassword_DoesNotRevokeRefreshTokens()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"wrongpwrt-{suffix}@example.com",
+			$"wrongpwrt-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
+
+		// Act
+		var changeResponse = await httpClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "WrongPassword1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var rotateResponse = await RotateRawAsync(httpClient, oauthClientId, refreshToken);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	private async Task<(string OAuthClientId, string RefreshToken)> GetRefreshTokenAsync(
+		HttpClient httpClient)
+	{
+		var oauthClientId = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+		var json = await ExchangeCodeAsync(httpClient, oauthClientId, code);
+
+		return (oauthClientId, json.GetProperty("refresh_token").GetString()!);
+	}
+
+	private async Task<string> RegisterClientAsync(HttpClient httpClient)
+	{
+		var response = await httpClient.PostAsJsonAsync(
+			"/api/clients",
+			new
+			{
+				clientName = "Test Client",
+				clientType = "Public",
+				redirectUris = new[] { TestRedirectUri },
+				allowedScopes = new[] { "openid", "offline_access" }
+			},
+			TestCancellationToken);
+
+		var body = await response.Content.ReadFromJsonAsync<RegisterClientResponse>(TestCancellationToken);
+
+		return body!.OAuthClientId;
+	}
+
+	private async Task<string> GrantConsentAndGetCodeAsync(
+		HttpClient httpClient,
+		string oauthClientId)
+	{
+		var codeChallenge = Base64Url.EncodeToString(
+			SHA256.HashData(Encoding.UTF8.GetBytes(CodeVerifier)));
+
+		var formData = new FormUrlEncodedContent(
+		[
+			new("client_id", oauthClientId),
+			new("redirect_uri", TestRedirectUri),
+			new("state", "state123"),
+			new("code_challenge", codeChallenge),
+			new("code_challenge_method", "S256"),
+			new("scope", "openid"),
+			new("scope", "offline_access"),
+			await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+				httpClient,
+				TestCancellationToken),
+		]);
+
+		var response = await httpClient.PostAsync("/connect/consent", formData, TestCancellationToken);
+
+		var location = response.Headers.Location!.ToString();
+
+		return location.Split("code=")[1].Split('&')[0];
+	}
+
+	private async Task<JsonElement> ExchangeCodeAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string code)
+	{
+		var formData = new FormUrlEncodedContent(
+		[
+			new("grant_type", "authorization_code"),
+			new("code", code),
+			new("client_id", oauthClientId),
+			new("redirect_uri", TestRedirectUri),
+			new("code_verifier", CodeVerifier),
+		]);
+
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		return await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+	}
+
+	private async Task<HttpResponseMessage> RotateRawAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string refreshToken)
+	{
+		var formData = new FormUrlEncodedContent(
+		[
+			new("grant_type", "refresh_token"),
+			new("client_id", oauthClientId),
+			new("refresh_token", refreshToken),
+		]);
+
+		return await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 	}
 }

@@ -23,9 +23,11 @@ public record ExchangeTokenRequest
 
 	/// <summary>
 	///		The OAuth 2.0 client identifier of the requesting client.
+	///		Optional at binding, because a client authenticating with client_secret_basic may send
+	///		its client identifier only in the <c>Authorization</c> header.
 	/// </summary>
 	[FromForm(Name = "client_id")]
-	public string ClientId { get; init; } = string.Empty;
+	public string? ClientId { get; init; }
 
 	/// <summary>
 	///		The redirect URI used in the original authorization request.

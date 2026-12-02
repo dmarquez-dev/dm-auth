@@ -21,4 +21,18 @@ public interface IRefreshTokenRepository
 	public Task RevokeByTokenFamilyAsync(
 		Guid familyId,
 		CancellationToken cancellationToken);
+
+	/// <summary>
+	///		Revokes all non-revoked tokens belonging to the given user.
+	///		The revocation persists when the unit of work saves its changes.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user whose refresh tokens are revoked.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		The token that cancels the query.
+	/// </param>
+	public Task RevokeByUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken);
 }

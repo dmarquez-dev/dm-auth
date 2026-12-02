@@ -15,12 +15,13 @@ public class ChangeUserPasswordHandlerTests
 {
 	private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
 	private readonly IPasswordHasher _passwordHasher = Substitute.For<IPasswordHasher>();
+	private readonly IRefreshTokenRepository _refreshTokenRepository = Substitute.For<IRefreshTokenRepository>();
 	private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
 	private readonly ChangeUserPasswordHandler _handler;
 
 	public ChangeUserPasswordHandlerTests()
 	{
-		_handler = new ChangeUserPasswordHandler(_userRepository, _passwordHasher, _unitOfWork);
+		_handler = new ChangeUserPasswordHandler(_userRepository, _passwordHasher, _refreshTokenRepository, _unitOfWork);
 	}
 
 	[Fact]
@@ -105,6 +106,55 @@ public class ChangeUserPasswordHandlerTests
 		var result = await _handler.Handle(command, TestCancellationToken);
 
 		result.IsSuccess.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task Handle_WithValidRequest_RevokesUserRefreshTokens()
+	{
+		var user = CreateUser();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+		_passwordHasher.Verify(Arg.Any<string>(), Arg.Any<HashedPassword>())
+			.Returns(true);
+		_passwordHasher.Hash(Arg.Any<string>())
+			.Returns(new HashedPassword("$2a$12$newhash"));
+
+		var command = new ChangeUserPasswordCommand(user.Id, "OldPass1!", "NewSecure1!");
+
+		await _handler.Handle(command, TestCancellationToken);
+
+		await _refreshTokenRepository.Received(1).RevokeByUserAsync(user.Id, Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenCurrentPasswordIncorrect_DoesNotRevokeRefreshTokens()
+	{
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(CreateUser());
+		_passwordHasher.Verify(Arg.Any<string>(), Arg.Any<HashedPassword>())
+			.Returns(false);
+
+		var command = new ChangeUserPasswordCommand(Guid.NewGuid(), "WrongPass1!", "NewSecure1!");
+
+		await _handler.Handle(command, TestCancellationToken);
+
+		await _refreshTokenRepository.DidNotReceive().RevokeByUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenNewPasswordFailsPolicy_DoesNotRevokeRefreshTokens()
+	{
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(CreateUser());
+		_passwordHasher.Verify(Arg.Any<string>(), Arg.Any<HashedPassword>())
+			.Returns(true);
+
+		var command = new ChangeUserPasswordCommand(Guid.NewGuid(), "OldPass1!", "weak");
+
+		await _handler.Handle(command, TestCancellationToken);
+
+		await _refreshTokenRepository.DidNotReceive().RevokeByUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
 	}
 
 	private static User CreateUser() =>

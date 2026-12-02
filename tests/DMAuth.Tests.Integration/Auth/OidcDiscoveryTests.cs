@@ -100,11 +100,35 @@ public class OidcDiscoveryTests(IntegrationTestFactory factory)
 
 		json.GetProperty("token_endpoint_auth_methods_supported")
 			.EnumerateArray().Select(e => e.GetString())
-			.Should().BeEquivalentTo(["none"]);
+			.Should().BeEquivalentTo(["none", "client_secret_post", "client_secret_basic"]);
 
 		json.GetProperty("code_challenge_methods_supported")
 			.EnumerateArray().Select(e => e.GetString())
 			.Should().BeEquivalentTo(["S256"]);
+	}
+
+	[Fact]
+	public async Task Discovery_RevocationEndpointAuthMethods_ListNonePostAndBasic()
+	{
+		// Arrange
+		var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		// Act
+		var json = await client.GetFromJsonAsync<JsonElement>(
+			"/.well-known/openid-configuration",
+			TestCancellationToken);
+
+		// Assert
+		json.TryGetProperty("revocation_endpoint_auth_methods_supported", out var methods)
+			.Should().BeTrue("discovery must list the revocation endpoint's auth methods");
+		methods.EnumerateArray()
+			.Select(method =>
+				method.GetString())
+			.Should()
+			.BeEquivalentTo(["none", "client_secret_post", "client_secret_basic"]);
 	}
 
 	[Fact]

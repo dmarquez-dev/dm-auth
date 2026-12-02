@@ -15,6 +15,7 @@ namespace DMAuth.Application.Features.Auth.ExchangeToken;
 /// <summary>
 ///		Handles the OAuth 2.0 authorization code exchange, validating the code and PKCE verifier,
 ///		then issuing an access token, optional ID token, and optional refresh token.
+///		Refuses an inactive user with invalid_grant before the code is consumed.
 /// </summary>
 public sealed class ExchangeTokenHandler(
 	IClientRepository clientRepository,
@@ -108,6 +109,21 @@ public sealed class ExchangeTokenHandler(
 				"code_verifier does not match code_challenge.");
 		}
 
+		var user = await userRepository.FindByIdAsync(
+			authCode.UserId,
+			cancellationToken);
+
+		if (user is null)
+		{
+			return TypedResult<ExchangeTokenResponse>.NotFound(
+				$"No user with ID '{authCode.UserId}' was found.");
+		}
+
+		if (!user.IsActive)
+		{
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
+		}
+
 		authCode.MarkAsUsed();
 
 		var scopes = authCode.Scopes
@@ -123,16 +139,6 @@ public sealed class ExchangeTokenHandler(
 
 		if (scopes.Contains("openid"))
 		{
-			var user = await userRepository.FindByIdAsync(
-				authCode.UserId,
-				cancellationToken);
-
-			if (user is null)
-			{
-				return TypedResult<ExchangeTokenResponse>.NotFound(
-					$"No user with ID '{authCode.UserId}' was found.");
-			}
-
 			idToken = tokenService.GenerateIdToken(
 				authCode.UserId,
 				client.ClientId,

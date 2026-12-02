@@ -38,6 +38,9 @@ public class ExchangeTokenHandlerTests
 		_tokenService.GenerateRefreshToken()
 			.Returns(("plain_refresh_token", "hashed_refresh_token"));
 
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(CreateUser());
+
 		_handler = new ExchangeTokenHandler(
 			_clientRepository,
 			_authCodeRepository,
@@ -398,6 +401,78 @@ public class ExchangeTokenHandlerTests
 		_passwordHasher.DidNotReceive().Verify(
 			Arg.Any<string>(),
 			Arg.Any<HashedPassword>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserIsInactiveWithoutOpenIdScope_ReturnsInvalidGrant()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "profile offline_access");
+		SetupInactiveUser();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_grant");
+		_tokenService.DidNotReceive().GenerateAccessToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<string>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserIsInactiveWithOpenIdScope_ReturnsInvalidGrant()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "openid profile");
+		SetupInactiveUser();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_grant");
+		_tokenService.DidNotReceive().GenerateAccessToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<string>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserNotFoundWithoutOpenIdScope_ReturnsNotFound()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "profile");
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns((User?)null);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.NotFound);
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	private void SetupInactiveUser()
+	{
+		var user = CreateUser();
+		user.Deactivate();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
 	}
 
 	private Client SetupConfidentialClient(string? clientSecretHash)

@@ -342,6 +342,166 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 			.Contain("no-cache");
 	}
 
+	[Fact]
+	public async Task ExchangeToken_WhenConfidentialClientSendsBasicCredentials_Returns200WithAccessToken()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etbasicok-{suffix}@example.com",
+			$"etbasicok-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+
+		// Act
+		var response = await PostTokenAsync(
+			httpClient,
+			BuildCodeExchangeFields(code),
+			ClientSecretBasicHeader.Create(oauthClientId, clientSecret));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenBasicSecretIsWrong_Returns401WithBasicChallenge()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etbasicbad-{suffix}@example.com",
+			$"etbasicbad-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterConfidentialClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+
+		// Act
+		var response = await PostTokenAsync(
+			httpClient,
+			BuildCodeExchangeFields(code),
+			ClientSecretBasicHeader.Create(oauthClientId, "wrong_client_secret"));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
+			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenCredentialsSentInHeaderAndForm_Returns400InvalidRequest()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etbasicboth-{suffix}@example.com",
+			$"etbasicboth-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+		var formFields = BuildCodeExchangeFields(code);
+		formFields.Add(new("client_id", oauthClientId));
+		formFields.Add(new("client_secret", clientSecret));
+
+		// Act
+		var response = await PostTokenAsync(
+			httpClient,
+			formFields,
+			ClientSecretBasicHeader.Create(oauthClientId, clientSecret));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_request");
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenBasicCredentialsArePercentEncoded_Returns200WithAccessToken()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etbasicpct-{suffix}@example.com",
+			$"etbasicpct-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+		var encodedClientId = oauthClientId.Replace("_", "%5F");
+		var encodedClientSecret = string.Concat(Encoding.UTF8.GetBytes(clientSecret)
+			.Select(secretByte =>
+				$"%{secretByte:X2}"));
+
+		// Act
+		var response = await PostTokenAsync(
+			httpClient,
+			BuildCodeExchangeFields(code),
+			ClientSecretBasicHeader.FromEncodedCredentials(encodedClientId, encodedClientSecret));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenBasicHeaderIsMalformed_Returns401WithBasicChallenge()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etbasicmal-{suffix}@example.com",
+			$"etbasicmal-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+		var formFields = BuildCodeExchangeFields(code);
+		formFields.Add(new("client_id", oauthClientId));
+
+		// Act
+		var response = await PostTokenAsync(
+			httpClient,
+			formFields,
+			"Basic !!!not-base64");
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
+			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
+	}
+
+	private static List<KeyValuePair<string, string>> BuildCodeExchangeFields(string code) =>
+		[
+			new("grant_type", "authorization_code"),
+			new("code", code),
+			new("redirect_uri", TestRedirectUri),
+			new("code_verifier", CodeVerifier),
+		];
+
+	private async Task<HttpResponseMessage> PostTokenAsync(
+		HttpClient httpClient,
+		List<KeyValuePair<string, string>> formFields,
+		string authorizationHeader)
+	{
+		using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
+		{
+			Content = new FormUrlEncodedContent(formFields),
+		};
+		request.Headers.TryAddWithoutValidation("Authorization", authorizationHeader);
+
+		return await httpClient.SendAsync(request, TestCancellationToken);
+	}
+
 	private async Task<(string OAuthClientId, string ClientSecret)> RegisterConfidentialClientAsync(
 		HttpClient httpClient)
 	{

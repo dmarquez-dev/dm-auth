@@ -1,0 +1,92 @@
+{
+  "session": "20261202-1809-token-client-auth",
+  "updatedAt": "2026-12-02T19:58:57Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261202-1809-token-client-auth",
+  "branch": "fix/token-client-auth",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "at 229f014 in the worktree: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj",
+      "runnable": true,
+      "probe": "at 229f014 in the worktree: Passed! - Failed: 0, Passed: 256, Skipped: 0, Total: 256"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+      "runnable": true,
+      "probe": "at 229f014 in the worktree, runs: Failed: 3, Passed: 134, Total: 137, then Failed: 1, Passed: 136, Total: 137; intermittent 500 / missing access_token from POST /connect/token in JwksTests.Jwks_KeyId_MatchesKidHeaderInIssuedAccessTokens, UserInfoTests.UserInfo_ScopeFiltering_IncludesOnlyGrantedClaimGroups(openid), ExchangeTokenTests.ExchangeToken_WithValidRequest_ReturnsNoStoreCacheHeaders; the three classes filtered together: Failed: 3, Passed: 25; Jwks test alone: exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": false,
+      "probe": "re-probed at 0e504eb in the worktree: 'vitest' is not recognized as an internal or external command, exit=1 (no node_modules)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "229f01497474f007b553dc7f99e55b98c4977c4c", "commit": "548b4f482f61fa652e69d553a9ffbe8c4d7a9354" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "548b4f482f61fa652e69d553a9ffbe8c4d7a9354", "commit": "48e757106313fdcf85ddd70a49724ca212ad0bec" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "48e757106313fdcf85ddd70a49724ca212ad0bec", "commit": "038e98a6c0f131a017fec1bf93e7933a5269f6e9" },
+    { "id": "T4", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "038e98a6c0f131a017fec1bf93e7933a5269f6e9", "commit": "ec7a1a4a92a2f7683fe5b1e93d637bb72a750d79" },
+    { "id": "T5", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "ec7a1a4a92a2f7683fe5b1e93d637bb72a750d79", "commit": "0e504eb28dd1fae931bf74db6177b0b416a56a59" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How wide should this unit be?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "3 rows: .sir/backlog.md :143 (client_secret_basic), :6 (DA-004 client-bound revocation), :5 (DA-003 inactive users and password-change revocation).",
+      "options": [
+        {
+          "summary": "3 rows: :143, :6, :5",
+          "rationale": "The token-side rows the previous two sessions deferred, one coherent unit around client authentication and refresh-token lifetime.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md", ".sir/sessions/20261202-1809-token-client-auth/discussion.md"] }
+        },
+        {
+          "summary": "2 rows: :143 and :6",
+          "rationale": "Client authentication only, leaving the user-lifecycle row for later.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "5 rows: + :11 and :10",
+          "rationale": "Adds DB-001 atomic single use and DA-008 PKCE format, widening into the code exchange.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "taskId": "T3",
+      "question": "T3's criterion 'Demonstrated discrimination for T1's ChangePassword_WithWrongCurrentPassword_DoesNotRevokeRefreshTokens' prescribes moving the RevokeByUserAsync call before the current-password check; the test still passes under it, because the wrong-password path returns before unitOfWork.SaveChangesAsync and the tracked revocation is never saved. How should the criterion be amended?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Move call + save: amend the injection to move the RevokeByUserAsync call together with a SaveChangesAsync before the current-password check.",
+      "options": [
+        {
+          "summary": "Amend the injection to move the call together with a SaveChangesAsync before the check",
+          "rationale": "Models the real defect (revoke and persist before the guard); the implementer already ran it red with a 401 on rotation and read the revert back identical.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Application/Features/Users/ChangePassword/ChangeUserPasswordHandler.cs", "tests/DMAuth.Tests.Integration/Users/ChangeUserPasswordTests.cs"] }
+        },
+        {
+          "summary": "Drop the integration-level demonstration; the unit negatives are the discrimination",
+          "rationale": "Under the prescribed injection both unit negative tests already fail (Failed 2, Passed 6); the integration test stays a regression guard.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Unit/Application/Users/ChangeUserPasswordHandlerTests.cs"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T3 criterion 8: with the RevokeByUserAsync call temporarily moved to before the current-password check, the wrong-password integration test fails.",
+      "after": "T3 criterion 8: with the RevokeByUserAsync call followed by an await unitOfWork.SaveChangesAsync moved to before the current-password check (Verify at :33, own save at :46 at startRef), the wrong-password integration test fails.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 2, "reviewRounds": 0 }
+}

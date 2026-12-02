@@ -6,6 +6,7 @@ using DMAuth.Application.Common.Results;
 using DMAuth.Application.Features.Auth.RotateToken;
 using DMAuth.Domain.Entities.Client;
 using DMAuth.Domain.Entities.RefreshToken;
+using DMAuth.Domain.Entities.User;
 using DMAuth.Domain.Enums;
 using DMAuth.Domain.Interfaces;
 using DMAuth.Domain.ValueObjects;
@@ -23,6 +24,7 @@ public class RotateTokenHandlerTests
 	private readonly ITokenService _tokenService = Substitute.For<ITokenService>();
 	private readonly IPasswordHasher _passwordHasher = Substitute.For<IPasswordHasher>();
 	private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
+	private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
 	private readonly RotateTokenHandler _handler;
 	private readonly Client _activeClient = CreateActiveClient();
 
@@ -34,9 +36,13 @@ public class RotateTokenHandlerTests
 		_tokenService.GenerateRefreshToken()
 			.Returns(("new_plain_refresh_token", "new_hashed_refresh_token"));
 
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(CreateUser());
+
 		_handler = new RotateTokenHandler(
 			_clientRepository,
 			_refreshTokenRepository,
+			_userRepository,
 			_tokenService,
 			_passwordHasher,
 			_unitOfWork);
@@ -284,6 +290,51 @@ public class RotateTokenHandlerTests
 			Arg.Any<HashedPassword>());
 	}
 
+	[Fact]
+	public async Task Handle_WhenUserIsInactive_ReturnsInvalidGrantWithoutRotating()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupActiveRefreshToken();
+
+		var user = CreateUser();
+		user.Deactivate();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_grant");
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserNotFound_ReturnsInvalidGrant()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupActiveRefreshToken();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns((User?)null);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_grant");
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
 	private Client SetupConfidentialClient()
 	{
 		var client = new Client(
@@ -332,6 +383,13 @@ public class RotateTokenHandlerTests
 			expiresAt ?? DateTimeOffset.UtcNow.AddDays(30),
 			"openid profile",
 			Guid.NewGuid());
+
+	private static User CreateUser() =>
+		new(
+			new Email("user@example.com"),
+			"testuser",
+			new HashedPassword("$2a$12$examplehashedpasswordvalue"),
+			"Test User");
 
 	private static RotateTokenCommand ValidCommand() =>
 		new(

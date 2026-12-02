@@ -8,11 +8,13 @@ namespace DMAuth.Application.Features.Users.ChangePassword;
 
 /// <summary>
 ///		Handles password changes by verifying the current password, validating
-///		the new password against policy, then hashing and persisting the update.
+///		the new password against policy, then hashing the update and revoking the
+///		user's outstanding refresh tokens, persisted together in one save.
 /// </summary>
 public sealed class ChangeUserPasswordHandler(
 	IUserRepository userRepository,
 	IPasswordHasher passwordHasher,
+	IRefreshTokenRepository refreshTokenRepository,
 	IUnitOfWork unitOfWork)
 		: IRequestHandler<ChangeUserPasswordCommand, Result>
 {
@@ -42,6 +44,10 @@ public sealed class ChangeUserPasswordHandler(
 		}
 
 		user.ChangePassword(passwordHasher.Hash(request.NewPassword));
+
+		await refreshTokenRepository.RevokeByUserAsync(
+			user.Id,
+			cancellationToken);
 
 		await unitOfWork.SaveChangesAsync(cancellationToken);
 

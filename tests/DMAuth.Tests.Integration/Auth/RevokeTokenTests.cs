@@ -12,8 +12,9 @@ namespace DMAuth.Tests.Integration.Auth;
 
 /// <summary>
 ///		Integration tests for POST /connect/revoke.
-///		Per RFC 7009, the endpoint always returns 200 OK after structural validation
-///		regardless of whether the token existed or was already revoked.
+///		Per RFC 7009, the endpoint authenticates the client, then returns 200 OK whether the token
+///		existed, was already revoked, or was issued to another client, revoking it only when it
+///		was issued to the authenticated client.
 /// </summary>
 public class RevokeTokenTests(IntegrationTestFactory factory)
 	: IntegrationTestBase, IClassFixture<IntegrationTestFactory>
@@ -46,9 +47,12 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 			$"rvunk-{suffix}",
 			cancellationToken: TestCancellationToken);
 
+		var oauthClientId = await RegisterClientAsync(httpClient);
+
 		var formData = new FormUrlEncodedContent(
 		[
 			new("token", "unknown_refresh_token_value"),
+			new("client_id", oauthClientId),
 		]);
 
 		var response = await httpClient.PostAsync("/connect/revoke", formData, TestCancellationToken);
@@ -65,11 +69,12 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 			$"rvactive-{suffix}",
 			cancellationToken: TestCancellationToken);
 
-		var refreshToken = await GetRefreshTokenAsync(httpClient);
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
 
 		var formData = new FormUrlEncodedContent(
 		[
 			new("token", refreshToken),
+			new("client_id", oauthClientId),
 		]);
 
 		var response = await httpClient.PostAsync("/connect/revoke", formData, TestCancellationToken);
@@ -86,11 +91,12 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 			$"rvtwice-{suffix}",
 			cancellationToken: TestCancellationToken);
 
-		var refreshToken = await GetRefreshTokenAsync(httpClient);
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
 
 		var formData = new FormUrlEncodedContent(
 		[
 			new("token", refreshToken),
+			new("client_id", oauthClientId),
 		]);
 
 		await httpClient.PostAsync("/connect/revoke", formData, TestCancellationToken);
@@ -101,16 +107,240 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 		secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 	}
 
-	private async Task<string> GetRefreshTokenAsync(HttpClient httpClient)
+	[Fact]
+	public async Task RevokeToken_WhenTokenIssuedToAnotherClient_Returns200AndTokenStaysUsable()
 	{
-		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvother-{suffix}@example.com",
+			$"rvother-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (clientAId, refreshToken) = await GetRefreshTokenAsync(httpClient);
+		var clientBId = await RegisterClientAsync(httpClient);
+
+		// Act
+		var revokeResponse = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+				new("client_id", clientBId),
+			]);
+
+		// Assert
+		revokeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var rotateResponse = await RotateRawAsync(httpClient, clientAId, refreshToken);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenTokenIssuedToSameClient_RevokesToken()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvsame-{suffix}@example.com",
+			$"rvsame-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
+
+		// Act
+		var revokeResponse = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+				new("client_id", oauthClientId),
+			]);
+
+		// Assert
+		revokeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var rotateResponse = await RotateRawAsync(httpClient, oauthClientId, refreshToken);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenConfidentialClientSendsWrongSecret_Returns401InvalidClient()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvconfbad-{suffix}@example.com",
+			$"rvconfbad-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var refreshToken = await GetConfidentialRefreshTokenAsync(
+			httpClient,
+			oauthClientId,
+			clientSecret);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+				new("client_id", oauthClientId),
+				new("client_secret", "wrong_client_secret"),
+			]);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_client");
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenBasicSecretIsWrong_Returns401WithBasicChallenge()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvbasicbad-{suffix}@example.com",
+			$"rvbasicbad-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var refreshToken = await GetConfidentialRefreshTokenAsync(
+			httpClient,
+			oauthClientId,
+			clientSecret);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+			],
+			ClientSecretBasicHeader.Create(oauthClientId, "wrong_client_secret"));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
+			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenConfidentialClientSendsBasicCredentials_RevokesToken()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvbasicok-{suffix}@example.com",
+			$"rvbasicok-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var refreshToken = await GetConfidentialRefreshTokenAsync(
+			httpClient,
+			oauthClientId,
+			clientSecret);
+
+		// Act
+		var revokeResponse = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+			],
+			ClientSecretBasicHeader.Create(oauthClientId, clientSecret));
+
+		// Assert
+		revokeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var rotateResponse = await RotateRawAsync(
+			httpClient,
+			oauthClientId,
+			refreshToken,
+			clientSecret);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenClientIdIsUnknown_Returns401InvalidClient()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvunkcid-{suffix}@example.com",
+			$"rvunkcid-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (_, refreshToken) = await GetRefreshTokenAsync(httpClient);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+				new("client_id", $"dmauth_unregistered_{suffix}"),
+			]);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_client");
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenCredentialsSentInHeaderAndForm_Returns400InvalidRequest()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvbasicboth-{suffix}@example.com",
+			$"rvbasicboth-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, clientSecret) = await RegisterConfidentialClientAsync(httpClient);
+		var refreshToken = await GetConfidentialRefreshTokenAsync(
+			httpClient,
+			oauthClientId,
+			clientSecret);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", refreshToken),
+				new("client_id", oauthClientId),
+				new("client_secret", clientSecret),
+			],
+			ClientSecretBasicHeader.Create(oauthClientId, clientSecret));
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		json.GetProperty("message").GetString().Should().Be("invalid_request");
+	}
+
+	private async Task<(string OAuthClientId, string RefreshToken)> GetRefreshTokenAsync(
+		HttpClient httpClient)
+	{
+		var oauthClientId = await RegisterClientAsync(httpClient);
 		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
 		var json = await ExchangeCodeAsync(httpClient, oauthClientId, code);
+
+		return (oauthClientId, json.GetProperty("refresh_token").GetString()!);
+	}
+
+	private async Task<string> GetConfidentialRefreshTokenAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string clientSecret)
+	{
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+		var json = await ExchangeCodeAsync(
+			httpClient,
+			oauthClientId,
+			code,
+			clientSecret);
 
 		return json.GetProperty("refresh_token").GetString()!;
 	}
 
-	private async Task<(string OAuthClientId, string RedirectUri)> RegisterClientAsync(HttpClient httpClient)
+	private async Task<string> RegisterClientAsync(HttpClient httpClient)
 	{
 		var response = await httpClient.PostAsJsonAsync(
 			"/api/clients",
@@ -125,7 +355,26 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		var body = await response.Content.ReadFromJsonAsync<RegisterClientResponse>(TestCancellationToken);
 
-		return (body!.OAuthClientId, TestRedirectUri);
+		return body!.OAuthClientId;
+	}
+
+	private async Task<(string OAuthClientId, string ClientSecret)> RegisterConfidentialClientAsync(
+		HttpClient httpClient)
+	{
+		var response = await httpClient.PostAsJsonAsync(
+			"/api/clients",
+			new
+			{
+				clientName = "Confidential Test Client",
+				clientType = "Confidential",
+				redirectUris = new[] { TestRedirectUri },
+				allowedScopes = new[] { "openid", "offline_access" }
+			},
+			TestCancellationToken);
+
+		var body = await response.Content.ReadFromJsonAsync<RegisterClientResponse>(TestCancellationToken);
+
+		return (body!.OAuthClientId, body.ClientSecret!);
 	}
 
 	private async Task<string> GrantConsentAndGetCodeAsync(HttpClient httpClient, string oauthClientId)
@@ -157,19 +406,70 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 	private async Task<JsonElement> ExchangeCodeAsync(
 		HttpClient httpClient,
 		string oauthClientId,
-		string code)
+		string code,
+		string? clientSecret = null)
 	{
-		var formData = new FormUrlEncodedContent(
-		[
+		var formFields = new List<KeyValuePair<string, string>>
+		{
 			new("grant_type", "authorization_code"),
 			new("code", code),
 			new("client_id", oauthClientId),
 			new("redirect_uri", TestRedirectUri),
 			new("code_verifier", CodeVerifier),
-		]);
+		};
 
-		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+		if (clientSecret is not null)
+		{
+			formFields.Add(new("client_secret", clientSecret));
+		}
+
+		var response = await httpClient.PostAsync(
+			"/connect/token",
+			new FormUrlEncodedContent(formFields),
+			TestCancellationToken);
 
 		return await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+	}
+
+	private async Task<HttpResponseMessage> RotateRawAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string refreshToken,
+		string? clientSecret = null)
+	{
+		var formFields = new List<KeyValuePair<string, string>>
+		{
+			new("grant_type", "refresh_token"),
+			new("client_id", oauthClientId),
+			new("refresh_token", refreshToken),
+		};
+
+		if (clientSecret is not null)
+		{
+			formFields.Add(new("client_secret", clientSecret));
+		}
+
+		return await httpClient.PostAsync(
+			"/connect/token",
+			new FormUrlEncodedContent(formFields),
+			TestCancellationToken);
+	}
+
+	private async Task<HttpResponseMessage> RevokeAsync(
+		HttpClient httpClient,
+		List<KeyValuePair<string, string>> formFields,
+		string? authorizationHeader = null)
+	{
+		using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/revoke")
+		{
+			Content = new FormUrlEncodedContent(formFields),
+		};
+
+		if (authorizationHeader is not null)
+		{
+			request.Headers.TryAddWithoutValidation("Authorization", authorizationHeader);
+		}
+
+		return await httpClient.SendAsync(request, TestCancellationToken);
 	}
 }

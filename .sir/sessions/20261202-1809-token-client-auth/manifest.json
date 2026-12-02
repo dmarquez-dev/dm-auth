@@ -1,0 +1,162 @@
+{
+  "session": "20261202-1809-token-client-auth",
+  "createdAt": "2026-12-02T18:40:03Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": [
+    "contracts/token-revoke-client-auth.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Integration tests first: client_secret_basic, client-bound revocation, discovery methods, password-change revocation (red at base)",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/Auth/ExchangeTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/RotateTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/RevokeTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/OidcDiscoveryTests.cs",
+        "tests/DMAuth.Tests.Integration/Users/ChangeUserPasswordTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/ClientSecretBasicHeader.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Every test added or changed below exercises the HTTP behaviour the frozen contract token-revoke-client-auth.md declares, through IntegrationTestFactory, and no production file is touched (ownership is test files only; the optional new helper tests/DMAuth.Tests.Integration/Common/ClientSecretBasicHeader.cs, if created, builds an Authorization: Basic value from a client id and secret, URL-encoding each per RFC 6749 §2.3.1 before base64).",
+        "ExchangeTokenTests gains ExchangeToken_WhenConfidentialClientSendsBasicCredentials_Returns200WithAccessToken: a confidential client's code is exchanged with an Authorization: Basic header carrying its client id and secret and with neither a client_id nor a client_secret form field; it asserts 200 and a non-empty access_token.",
+        "ExchangeTokenTests gains ExchangeToken_WhenBasicSecretIsWrong_Returns401WithBasicChallenge: Basic header with the confidential client's id and a wrong secret, no form secret; it asserts 401, a JSON body whose message is \"invalid_client\", and a WWW-Authenticate response header whose scheme is Basic.",
+        "ExchangeTokenTests gains ExchangeToken_WhenCredentialsSentInHeaderAndForm_Returns400InvalidRequest: the confidential client's correct credentials sent both as a Basic header and as a client_secret form field; it asserts 400 and a JSON body whose message is \"invalid_request\".",
+        "ExchangeTokenTests gains ExchangeToken_WhenBasicCredentialsArePercentEncoded_Returns200WithAccessToken: the Basic header's client id has its '_' written as %5F and every character of the secret written as %XX of its UTF-8 bytes; it asserts 200 and a non-empty access_token.",
+        "ExchangeTokenTests gains ExchangeToken_WhenBasicHeaderIsMalformed_Returns401WithBasicChallenge: a public client's valid code exchanged with form client_id and the header value 'Basic !!!not-base64'; it asserts 401, message \"invalid_client\", and a WWW-Authenticate header whose scheme is Basic.",
+        "RotateTokenTests gains RotateToken_WhenConfidentialClientSendsBasicCredentials_Returns200Ok: a confidential client's refresh token is rotated with a Basic header and no form client_id or client_secret; it asserts 200 and a non-empty refresh_token.",
+        "The three pre-existing RevokeTokenTests that send a token (RevokeToken_WithUnknownToken_Returns200Ok, RevokeToken_WithActiveToken_Returns200Ok, RevokeToken_WhenCalledTwiceWithSameToken_Returns200OkBothTimes) now also send the form client_id of a registered public client (the client the token was issued to, where there is one); their names and their status-code assertions are unchanged (preserved behaviour, re-expressed for D5).",
+        "RevokeTokenTests gains RevokeToken_WhenTokenIssuedToAnotherClient_Returns200AndTokenStaysUsable: public client B revokes public client A's refresh token with B's client_id; it asserts 200, then rotates the token as client A and asserts 200.",
+        "RevokeTokenTests gains RevokeToken_WhenTokenIssuedToSameClient_RevokesToken: public client A revokes its own refresh token with its client_id; it asserts 200, then rotates the token as client A and asserts 401. (Passes at base by design; its ability to fail is demonstrated by T5.)",
+        "RevokeTokenTests gains RevokeToken_WhenConfidentialClientSendsWrongSecret_Returns401InvalidClient: form client_id of a confidential client with a wrong form client_secret; it asserts 401 and message \"invalid_client\".",
+        "RevokeTokenTests gains RevokeToken_WhenBasicSecretIsWrong_Returns401WithBasicChallenge: Basic header with a confidential client's id and a wrong secret; it asserts 401, message \"invalid_client\", and a WWW-Authenticate header whose scheme is Basic.",
+        "RevokeTokenTests gains RevokeToken_WhenConfidentialClientSendsBasicCredentials_RevokesToken: a confidential client revokes its own refresh token with a Basic header and no form secret; it asserts 200, then rotates the token with the form secret and asserts 401. (Passes at base by design; its ability to fail is demonstrated by T5.)",
+        "RevokeTokenTests gains RevokeToken_WhenClientIdIsUnknown_Returns401InvalidClient: a form client_id carrying the configured prefix that no registered client has; it asserts 401 and message \"invalid_client\".",
+        "RevokeTokenTests gains RevokeToken_WhenCredentialsSentInHeaderAndForm_Returns400InvalidRequest: a confidential client's correct credentials sent both as a Basic header and as a client_secret form field; it asserts 400 and message \"invalid_request\".",
+        "OidcDiscoveryTests.Discovery_ResponseTypes_GrantTypes_AndMethods_MatchSupportedFlows asserts token_endpoint_auth_methods_supported is equivalent to [none, client_secret_post, client_secret_basic] (it asserts [none] at base, OidcDiscoveryTests.cs:103); its other assertions are unchanged.",
+        "OidcDiscoveryTests gains Discovery_RevocationEndpointAuthMethods_ListNonePostAndBasic, asserting revocation_endpoint_auth_methods_supported is equivalent to [none, client_secret_post, client_secret_basic].",
+        "ChangeUserPasswordTests gains ChangePassword_WithValidCredentials_RevokesOutstandingRefreshTokens: the signed-in user obtains a refresh token through a public client (consent with offline_access, code exchange), changes the password (asserts 204), then rotating that refresh token asserts 401.",
+        "ChangeUserPasswordTests gains ChangePassword_WithWrongCurrentPassword_DoesNotRevokeRefreshTokens: same setup, the change is refused (asserts 401), then rotating the refresh token asserts 200. (Passes at base by design; its ability to fail is demonstrated by T3.)",
+        "Red step at this task's startRef (base 229f014 plus only this task's test edits), run from the worktree root: dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"(FullyQualifiedName~DMAuth.Tests.Integration.Auth.ExchangeTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.RotateTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.RevokeTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.OidcDiscoveryTests.|FullyQualifiedName~DMAuth.Tests.Integration.Users.ChangeUserPasswordTests.)&FullyQualifiedName!=DMAuth.Tests.Integration.Auth.ExchangeTokenTests.ExchangeToken_WithValidRequest_ReturnsNoStoreCacheHeaders\" -- xUnit.ParallelizeTestCollections=false. The report quotes the summary line and the failing test names, and the failing set is exactly these 14: the five new ExchangeTokenTests above, RotateToken_WhenConfidentialClientSendsBasicCredentials_Returns200Ok, RevokeToken_WhenTokenIssuedToAnotherClient_Returns200AndTokenStaysUsable, RevokeToken_WhenConfidentialClientSendsWrongSecret_Returns401InvalidClient, RevokeToken_WhenBasicSecretIsWrong_Returns401WithBasicChallenge, RevokeToken_WhenClientIdIsUnknown_Returns401InvalidClient, RevokeToken_WhenCredentialsSentInHeaderAndForm_Returns400InvalidRequest, Discovery_ResponseTypes_GrantTypes_AndMethods_MatchSupportedFlows, Discovery_RevocationEndpointAuthMethods_ListNonePostAndBasic, ChangePassword_WithValidCredentials_RevokesOutstandingRefreshTokens. Every other test in the filter passes. Each red test fails on the assertion its name states (status code, message or header), not on a setup step, and the report names the failing assertion for each.",
+        "Test discipline (.NET tests, Naming/Structure/Assertions/Isolation): every added test is named MethodName_Scenario_ExpectedResult, has // Arrange, // Act and // Assert comment lines in that order, asserts with FluentAssertions only (no xUnit Assert.*), registers its own user and clients with a per-test Guid suffix rather than relying on another test's data, and neither sleeps nor waits on a delay.",
+        "C# style (csharp-style, Lambdas and Naming): no single-letter lambda parameter in any line this task adds, and a new file, if any, declares one type named after the file with XML documentation comments whose descriptions sit on their own line two tabs after ///.",
+        "dotnet build src/DM-Auth.sln exits 0."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Refuse inactive users on refresh rotation and code exchange (D6)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs",
+        "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/RotateTokenHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenHandlerTests.cs"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "RotateTokenHandler takes IUserRepository as a primary-constructor dependency (it has none at base) and, after the token's existing checks and before token.Rotate (RotateTokenHandler.cs:91 at base), loads the token's user with FindByIdAsync(token.UserId, cancellationToken).",
+        "RotateTokenHandlerTests gains Handle_WhenUserIsInactive_ReturnsInvalidGrantWithoutRotating: the token's user has been deactivated (User.Deactivate()); it asserts result.IsSuccess false, result.ErrorType ResultError.Unauthorized, result.Error \"invalid_grant\", and that IRefreshTokenRepository.Add and IUnitOfWork.SaveChangesAsync were not received. Shown able to fail: either a red run before the guard exists, or with the IsActive guard deleted from RotateTokenHandler.cs; the report names the command (dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Unit.Application.Auth.RotateTokenHandlerTests.Handle_WhenUserIsInactive\"), the failure observed, the site and the verified revert.",
+        "RotateTokenHandlerTests gains Handle_WhenUserNotFound_ReturnsInvalidGrant: FindByIdAsync returns (User?)null; it asserts ErrorType ResultError.Unauthorized and Error \"invalid_grant\".",
+        "ExchangeTokenHandler loads the code's user with FindByIdAsync(authCode.UserId, cancellationToken) on every successful-path exchange, not only inside the openid branch (ExchangeTokenHandler.cs:124 at base), and does so before authCode.MarkAsUsed (ExchangeTokenHandler.cs:111 at base) so a refused exchange leaves the code unused; a null user still returns NotFound as at base.",
+        "ExchangeTokenHandlerTests gains Handle_WhenUserIsInactiveWithoutOpenIdScope_ReturnsInvalidGrant: the code's scopes do not include openid and the user is deactivated; it asserts ErrorType ResultError.Unauthorized, Error \"invalid_grant\", and that ITokenService.GenerateAccessToken and IUnitOfWork.SaveChangesAsync were not received. Red at this task's startRef (the base handler never loads the user without openid), shown by the command dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Unit.Application.Auth.ExchangeTokenHandlerTests.Handle_WhenUserIsInactive\" with the failure quoted.",
+        "ExchangeTokenHandlerTests gains Handle_WhenUserIsInactiveWithOpenIdScope_ReturnsInvalidGrant: openid granted, user deactivated; it asserts ErrorType ResultError.Unauthorized and Error \"invalid_grant\", and is shown red at startRef by the same command.",
+        "ExchangeTokenHandlerTests gains Handle_WhenUserNotFoundWithoutOpenIdScope_ReturnsNotFound: no openid, FindByIdAsync returns (User?)null; it asserts ErrorType ResultError.NotFound.",
+        "Preserved: every test method present in RotateTokenHandlerTests.cs and ExchangeTokenHandlerTests.cs at base is still present under the same name with its // Assert section unchanged (Arrange may add an active-user substitute), checked by the reviewer against the diff, and dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Unit.Application.Auth.RotateTokenHandlerTests.|FullyQualifiedName~DMAuth.Tests.Unit.Application.Auth.ExchangeTokenHandlerTests.\" exits 0.",
+        "Async rule (.NET server, Async and cancellation): every new awaited call in the two handlers passes the handler's cancellationToken; no .Result, .Wait() or GetAwaiter().GetResult() is added.",
+        "Test discipline (.NET tests, Structure/Substitutes/Assertions): each new test has // Arrange, // Act, // Assert comment lines, uses FluentAssertions with result.ErrorType.Should().Be(...) and result.Error.Should()..., configures null returns as .Returns((User?)null), and verifies absent calls with .DidNotReceive().",
+        "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj exits 0.",
+        "dotnet build src/DM-Auth.sln exits 0."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Revoke a user's refresh tokens when the password changes (D7)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Domain/Interfaces/IRefreshTokenRepository.cs",
+        "src/DMAuth.Infrastructure/Persistence/Repositories/RefreshTokenRepository.cs",
+        "src/DMAuth.Application/Features/Users/ChangePassword/ChangeUserPasswordHandler.cs",
+        "tests/DMAuth.Tests.Unit/Application/Users/ChangeUserPasswordHandlerTests.cs"
+      ],
+      "dependsOn": ["T2"],
+      "acceptance": [
+        "IRefreshTokenRepository declares public Task RevokeByUserAsync(Guid userId, CancellationToken cancellationToken) with an XML documentation comment (summary and each param on their own line, two tabs after ///, per csharp-style XML documentation comments).",
+        "RefreshTokenRepository.RevokeByUserAsync revokes every token whose UserId equals userId and RevokedAt is null, filtering on the IQueryable before materializing with ToListAsync(cancellationToken) and calling the entity's Revoke() on each, without calling SaveChanges itself (EF Core Queries rules; mirrors RevokeByTokenFamilyAsync, RefreshTokenRepository.cs:22-36 at base). No migration is added: the existing index on (UserId, ClientId) at RefreshTokenConfiguration.cs:71-72 already leads with UserId.",
+        "ChangeUserPasswordHandler takes IRefreshTokenRepository as a primary-constructor dependency and calls RevokeByUserAsync(user.Id, cancellationToken) after user.ChangePassword (ChangeUserPasswordHandler.cs:44 at base) and before unitOfWork.SaveChangesAsync (ChangeUserPasswordHandler.cs:46 at base), so the revocation and the new password persist in one SaveChanges.",
+        "ChangeUserPasswordHandlerTests gains Handle_WithValidRequest_RevokesUserRefreshTokens asserting RevokeByUserAsync was received once with the user's Id. Shown able to fail: red before the call exists, or with the call deleted from ChangeUserPasswordHandler.cs; the report names the command (dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Unit.Application.Users.ChangeUserPasswordHandlerTests.\"), the failure, the site and the verified revert.",
+        "ChangeUserPasswordHandlerTests gains Handle_WhenCurrentPasswordIncorrect_DoesNotRevokeRefreshTokens asserting RevokeByUserAsync was not received.",
+        "ChangeUserPasswordHandlerTests gains Handle_WhenNewPasswordFailsPolicy_DoesNotRevokeRefreshTokens asserting RevokeByUserAsync was not received.",
+        "T1's ChangePassword_WithValidCredentials_RevokesOutstandingRefreshTokens passes: dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Integration.Users.ChangeUserPasswordTests.\" exits 0 (all tests in that class, including T1's two new ones).",
+        "Demonstrated discrimination for T1's ChangePassword_WithWrongCurrentPassword_DoesNotRevokeRefreshTokens (which passes at base by design): with the RevokeByUserAsync call, followed by an await unitOfWork.SaveChangesAsync(cancellationToken), temporarily moved to before the current-password check in ChangeUserPasswordHandler.cs (passwordHasher.Verify at ChangeUserPasswordHandler.cs:33 at startRef; the wrong-password path returns before the handler's own SaveChangesAsync at :46, so without the added save the revocation is never persisted) [amended A1, E2], dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName=DMAuth.Tests.Integration.Users.ChangeUserPasswordTests.ChangePassword_WithWrongCurrentPassword_DoesNotRevokeRefreshTokens\" fails; the report names the site, the failure, and the revert read back before any further command.",
+        "Preserved: every test method present in ChangeUserPasswordHandlerTests.cs at base is still present under the same name with its // Assert section unchanged, checked by the reviewer against the diff.",
+        "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj exits 0.",
+        "dotnet build src/DM-Auth.sln exits 0."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Advertise none, client_secret_post and client_secret_basic in discovery for token and revocation (D4)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Discovery/DiscoveryController.cs",
+        "src/DMAuth.Web/Discovery/Documents/DiscoveryDocument.cs"
+      ],
+      "dependsOn": ["T3"],
+      "acceptance": [
+        "DiscoveryDocument gains a property RevocationEndpointAuthMethodsSupported of type IReadOnlyList<string> defaulting to [], serialized as revocation_endpoint_auth_methods_supported, with an XML documentation comment in the file's existing style (csharp-style XML documentation comments).",
+        "T1's Discovery_ResponseTypes_GrantTypes_AndMethods_MatchSupportedFlows passes (token_endpoint_auth_methods_supported is [none, client_secret_post, client_secret_basic]; at base DiscoveryController.cs:40 sets [\"none\"]).",
+        "T1's Discovery_RevocationEndpointAuthMethods_ListNonePostAndBasic passes.",
+        "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Integration.Auth.OidcDiscoveryTests.\" exits 0 (preserved: the class's other members are unchanged).",
+        "dotnet build src/DM-Auth.sln exits 0."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Shared client-credential reader; client_secret_basic on /connect/token; client-authenticated, client-bound /connect/revoke (D3, D5)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Auth/ClientAuthentication/**",
+        "src/DMAuth.Web/Auth/AuthController.cs",
+        "src/DMAuth.Web/Auth/Requests/ExchangeTokenRequest.cs",
+        "src/DMAuth.Web/Auth/Requests/RevokeTokenRequest.cs",
+        "src/DMAuth.Application/Features/Auth/RevokeToken/**",
+        "tests/DMAuth.Tests.Unit/Application/Auth/RevokeTokenHandlerTests.cs"
+      ],
+      "dependsOn": ["T4"],
+      "acceptance": [
+        "One shared credential-reading path (D5): src/DMAuth.Web/Auth/ClientAuthentication/ClientCredentialReader.cs declares a static class ClientCredentialReader whose one public method takes the HttpRequest as its only parameter, reads the Authorization header and the client_id and client_secret form fields from it itself (so AuthController passes Request and names neither the header nor the form secret), implements the contract's credential resolution R1-R5, and returns TypedResult<ClientCredentials> (the existing result wrapper; .NET server Result type: never declare another result type), and src/DMAuth.Web/Auth/ClientAuthentication/ClientCredentials.cs declares the record carrying the resolved client id, the nullable secret, and whether a Basic header was used.",
+        "Both endpoints use that path and no other: grep -o 'ClientCredentialReader\\.[A-Za-z]*(' src/DMAuth.Web/Auth/AuthController.cs | wc -l prints 2 (two invocation sites, one in TokenAsync and one in RevokeTokenAsync, each written on one line; a cref mention has no '(' and is not counted; 0 at base), and the control grep -n 'request\\.ClientSecret\\|Headers\\.Authorization' src/DMAuth.Web/Auth/AuthController.cs prints nothing (it prints AuthController.cs:281 and :299 at base).",
+        "Malformed Basic input is an expected failure returned as a value (.NET server Error handling: never throw for user validation errors): grep -c 'throw\\|catch' src/DMAuth.Web/Auth/ClientAuthentication/ClientCredentialReader.cs prints 0, and base64 decoding uses a non-throwing API.",
+        "ExchangeTokenRequest.ClientId is nullable so model binding no longer rejects a request whose only client id is in the Basic header; RevokeTokenRequest gains nullable ClientId (client_id) and ClientSecret (client_secret) form fields with XML documentation comments.",
+        "Every 401 the token or revocation endpoint answers to a request that carried a Basic header has a WWW-Authenticate header whose scheme is Basic (RFC 6749 §5.2), set in AuthController from ClientCredentials' Basic flag or the reader's failure.",
+        "RevokeTokenCommand is the positional record RevokeTokenCommand(string ClientId, string Token, string? ClientSecret) : IRequest<TypedResult<bool>> (at base RevokeTokenCommand.cs:13 carries Token alone), each parameter with an XML documentation comment.",
+        "RevokeTokenValidator takes OAuthSettings and requires ClientId NotEmpty and starting with OAuthSettings.ClientIdPrefix (ordinal) and Token NotEmpty, each rule written with a command => lambda (.NET server CQRS validator rule).",
+        "RevokeTokenHandler implements contract rows V2-V6: unknown client, inactive client, or confidential client whose secret is missing or does not verify against ClientSecretHash return TypedResult<bool>.Unauthorized(\"invalid_client\") without looking up the token; otherwise it returns Success(true) and revokes only a token that exists, is not revoked, and whose ClientId equals the client's Id (the base condition at RevokeTokenHandler.cs:32 has no client comparison).",
+        "RevokeTokenHandlerTests gains Handle_WhenTokenIssuedToAnotherClient_DoesNotRevokeToken (the backlog row's own Verify): the token's ClientId differs from the authenticated client's Id; it asserts success, token.RevokedAt is null, and SaveChangesAsync was not received. Demonstrated discrimination: with the ClientId comparison removed from the handler's revocation condition, dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Unit.Application.Auth.RevokeTokenHandlerTests.\" fails on this test; the report names the site, the failure and the read-back revert.",
+        "RevokeTokenHandlerTests gains Handle_WhenClientNotFound_ReturnsInvalidClient asserting ErrorType ResultError.Unauthorized and Error \"invalid_client\".",
+        "RevokeTokenHandlerTests gains Handle_WhenClientIsInactive_ReturnsInvalidClient asserting ErrorType ResultError.Unauthorized and Error \"invalid_client\".",
+        "RevokeTokenHandlerTests gains Handle_WhenConfidentialClientSecretIsWrong_ReturnsInvalidClientWithoutLookingUpToken asserting Unauthorized/\"invalid_client\" and that FindByTokenHashAsync was not received.",
+        "RevokeTokenHandlerTests gains Handle_WhenConfidentialClientSecretIsCorrect_RevokesOwnToken asserting success, token.RevokedAt set, and SaveChangesAsync received once.",
+        "Preserved: the six test methods present in RevokeTokenHandlerTests.cs at base keep their names and // Assert sections (Arrange may add a client and the command's new arguments), checked by the reviewer against the diff.",
+        "All session integration tests pass, run from the worktree root: dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"(FullyQualifiedName~DMAuth.Tests.Integration.Auth.ExchangeTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.RotateTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.RevokeTokenTests.|FullyQualifiedName~DMAuth.Tests.Integration.Auth.OidcDiscoveryTests.|FullyQualifiedName~DMAuth.Tests.Integration.Users.ChangeUserPasswordTests.)&FullyQualifiedName!=DMAuth.Tests.Integration.Auth.ExchangeTokenTests.ExchangeToken_WithValidRequest_ReturnsNoStoreCacheHeaders\" -- xUnit.ParallelizeTestCollections=false exits 0 with 0 failed. This includes the pre-existing client_secret_post and public-client tests (preserved: D3 'unchanged'), unedited by this task.",
+        "The base-flaky token test, excluded above, passes alone: dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName=DMAuth.Tests.Integration.Auth.ExchangeTokenTests.ExchangeToken_WithValidRequest_ReturnsNoStoreCacheHeaders\" exits 0.",
+        "Demonstrated discrimination for T1's RevokeToken_WhenTokenIssuedToSameClient_RevokesToken (passes at base by design): with the token.Revoke() call removed from RevokeTokenHandler, dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName=DMAuth.Tests.Integration.Auth.RevokeTokenTests.RevokeToken_WhenTokenIssuedToSameClient_RevokesToken\" fails; site, failure and read-back revert reported.",
+        "Demonstrated discrimination for T1's RevokeToken_WhenConfidentialClientSendsBasicCredentials_RevokesToken (passes at base by design): with ClientCredentialReader made to ignore the Authorization header (always resolving as R5), dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName=DMAuth.Tests.Integration.Auth.RevokeTokenTests.RevokeToken_WhenConfidentialClientSendsBasicCredentials_RevokesToken\" fails; site, failure and read-back revert reported.",
+        "Demonstrated discrimination for RFC 6749 §2.3.1 decoding: with the URL-decoding step removed from ClientCredentialReader (decoded halves used raw), dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName=DMAuth.Tests.Integration.Auth.ExchangeTokenTests.ExchangeToken_WhenBasicCredentialsArePercentEncoded_Returns200WithAccessToken\" fails; site, failure and read-back revert reported. One injection is live at a time.",
+        "No secret or credential is logged (backend discipline, Logging): no line this task adds passes the client secret, the Authorization header value or the decoded credentials to a logger or into an error message.",
+        "C# style: one type per file named after the type; every new public type, member and parameter has an XML documentation comment with descriptions on their own line two tabs after ///; primary-constructor parameters one per line; no single-letter lambda parameter.",
+        "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj exits 0.",
+        "dotnet build src/DM-Auth.sln exits 0."
+      ]
+    }
+  ]
+}

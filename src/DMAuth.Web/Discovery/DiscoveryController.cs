@@ -37,7 +37,8 @@ public sealed class DiscoveryController(
 			SubjectTypesSupported = ["public"],
 			IdTokenSigningAlgValuesSupported = ["RS256"],
 			ScopesSupported = oauthSettings.SupportedScopes,
-			TokenEndpointAuthMethodsSupported = ["none"],
+			TokenEndpointAuthMethodsSupported = ["none", "client_secret_post", "client_secret_basic"],
+			RevocationEndpointAuthMethodsSupported = ["none", "client_secret_post", "client_secret_basic"],
 			CodeChallengeMethodsSupported = ["S256"],
 		});
 	}
