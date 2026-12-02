@@ -1,3 +1,4 @@
+using DMAuth.Application.Common.Settings;
 using FluentValidation;
 
 namespace DMAuth.Application.Features.Auth.RevokeToken;
@@ -11,8 +12,20 @@ public sealed class RevokeTokenValidator
 	/// <summary>
 	///		Configures validation rules for each field.
 	/// </summary>
-	public RevokeTokenValidator()
+	/// <param name="oauthSettings">
+	///		OAuth 2.0 configuration, including the required client ID prefix.
+	/// </param>
+	public RevokeTokenValidator(OAuthSettings oauthSettings)
 	{
+		var prefix = oauthSettings.ClientIdPrefix;
+
+		RuleFor(command =>
+			command.ClientId)
+			.NotEmpty()
+			.Must(clientId =>
+				clientId.StartsWith(prefix, StringComparison.Ordinal))
+			.WithMessage($"client_id must begin with '{prefix}'.");
+
 		RuleFor(command =>
 			command.Token)
 			.NotEmpty();

@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using DMAuth.Application.Common.Results;
 using DMAuth.Application.Features.Auth.Authorize;
 using DMAuth.Application.Features.Auth.DenyConsent;
 using DMAuth.Application.Features.Auth.ExchangeToken;
@@ -7,6 +8,7 @@ using DMAuth.Application.Features.Auth.GetUserInfo;
 using DMAuth.Application.Features.Auth.GrantConsent;
 using DMAuth.Application.Features.Auth.RotateToken;
 using DMAuth.Application.Features.Auth.RevokeToken;
+using DMAuth.Web.Auth.ClientAuthentication;
 using DMAuth.Web.Auth.Requests;
 using DMAuth.Web.Common;
 using DMAuth.Web.Common.CurrentUser;
@@ -50,6 +52,9 @@ public sealed class AuthController(
 
 	private const string AccessDeniedDescription =
 		"The user denied the authorization request.";
+
+	private const string BasicChallenge =
+		"Basic realm=\"DMAuth\", charset=\"UTF-8\"";
 
 	private readonly string _clientBaseUrl = clientSettings.BaseUrl.TrimEnd('/');
 
@@ -255,6 +260,8 @@ public sealed class AuthController(
 	///		Issues tokens by dispatching to the appropriate handler based on <c>grant_type</c>.
 	///		Supports <c>authorization_code</c> (code exchange) and <c>refresh_token</c> (rotation).
 	///		Every response it returns carries no-store, so no cache keeps a token.
+	///		The client authenticates with client_secret_basic, client_secret_post, or none (a public
+	///		client), resolved by <see cref="ClientCredentialReader"/> before any command is dispatched.
 	/// </summary>
 	/// <param name="request">
 	///		The token request form fields.
@@ -273,18 +280,27 @@ public sealed class AuthController(
 		[FromForm] ExchangeTokenRequest request,
 		CancellationToken cancellationToken)
 	{
+		var credentialsResult = await ClientCredentialReader.ReadAsync(Request);
+
+		if (!credentialsResult.IsSuccess)
+		{
+			return MapClientAuthenticationError(credentialsResult, usedBasicHeader: true);
+		}
+
+		var credentials = credentialsResult.Value;
+
 		if (request.GrantType == "refresh_token")
 		{
 			var command = new RotateTokenCommand(
-				request.ClientId,
+				credentials.ClientId,
 				request.RefreshToken ?? string.Empty,
-				request.ClientSecret);
+				credentials.ClientSecret);
 
 			var result = await Mediator.Send(command, cancellationToken);
 
 			if (!result.IsSuccess)
 			{
-				return MapError(result);
+				return MapClientAuthenticationError(result, credentials.UsedBasicHeader);
 			}
 
 			return Ok(result.Value);
@@ -293,24 +309,27 @@ public sealed class AuthController(
 		var codeCommand = new ExchangeTokenCommand(
 			request.GrantType,
 			request.Code,
-			request.ClientId,
+			credentials.ClientId,
 			request.RedirectUri,
 			request.CodeVerifier,
-			request.ClientSecret);
+			credentials.ClientSecret);
 
 		var codeResult = await Mediator.Send(codeCommand, cancellationToken);
 
 		if (!codeResult.IsSuccess)
 		{
-			return MapError(codeResult);
+			return MapClientAuthenticationError(codeResult, credentials.UsedBasicHeader);
 		}
 
 		return Ok(codeResult.Value);
 	}
 
 	/// <summary>
-	///		Revokes a refresh token per RFC 7009.
-	///		Always returns 200 OK after structural validation, whether the token existed or not.
+	///		Revokes a refresh token per RFC 7009 on behalf of an authenticated client.
+	///		The client authenticates with client_secret_basic, client_secret_post, or none (a public
+	///		client), resolved by <see cref="ClientCredentialReader"/>; an unauthenticated client gets
+	///		401 invalid_client. After the client authenticates, returns 200 OK whether the token
+	///		existed or not, revoking it only when it was issued to that client.
 	/// </summary>
 	/// <param name="request">
 	///		The revocation request form fields.
@@ -322,17 +341,30 @@ public sealed class AuthController(
 	[Consumes("application/x-www-form-urlencoded")]
 	[ProducesResponseType(StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 	public async Task<IActionResult> RevokeTokenAsync(
 		[FromForm] RevokeTokenRequest request,
 		CancellationToken cancellationToken)
 	{
-		var command = new RevokeTokenCommand(request.Token);
+		var credentialsResult = await ClientCredentialReader.ReadAsync(Request);
+
+		if (!credentialsResult.IsSuccess)
+		{
+			return MapClientAuthenticationError(credentialsResult, usedBasicHeader: true);
+		}
+
+		var credentials = credentialsResult.Value;
+
+		var command = new RevokeTokenCommand(
+			credentials.ClientId,
+			request.Token,
+			credentials.ClientSecret);
 
 		var result = await Mediator.Send(command, cancellationToken);
 
 		if (!result.IsSuccess)
 		{
-			return MapError(result);
+			return MapClientAuthenticationError(result, credentials.UsedBasicHeader);
 		}
 
 		return Ok();
@@ -369,6 +401,25 @@ public sealed class AuthController(
 		}
 
 		return Ok(result.Value);
+	}
+
+	/// <summary>
+	///		Maps a failed result from client authentication or from a command dispatched after it,
+	///		adding a <c>WWW-Authenticate</c> challenge with the <c>Basic</c> scheme to a 401 when
+	///		the request authenticated through the <c>Authorization</c> header (RFC 6749 §5.2).
+	///		The reader fails with 401 only for an undecodable Basic header, so its failures pass
+	///		<see langword="true"/>.
+	/// </summary>
+	private IActionResult MapClientAuthenticationError(
+		Result result,
+		bool usedBasicHeader)
+	{
+		if (usedBasicHeader && result.ErrorType == ResultError.Unauthorized)
+		{
+			Response.Headers.WWWAuthenticate = BasicChallenge;
+		}
+
+		return MapError(result);
 	}
 
 	private string BuildConsentUrl(AuthorizeResponse validated)
