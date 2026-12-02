@@ -16,10 +16,12 @@ namespace DMAuth.Application.Features.Auth.RotateToken;
 /// <summary>
 ///		Handles refresh token rotation: validates the presented token, detects reuse,
 ///		revokes the old token, and issues a new access token and refresh token.
+///		Refuses a token whose user is missing or inactive with invalid_grant.
 /// </summary>
 public sealed class RotateTokenHandler(
 	IClientRepository clientRepository,
 	IRefreshTokenRepository refreshTokenRepository,
+	IUserRepository userRepository,
 	ITokenService tokenService,
 	IPasswordHasher passwordHasher,
 	IUnitOfWork unitOfWork)
@@ -84,6 +86,15 @@ public sealed class RotateTokenHandler(
 		{
 			return TypedResult<ExchangeTokenResponse>.Unauthorized(
 				"Refresh token has expired.");
+		}
+
+		var user = await userRepository.FindByIdAsync(
+			token.UserId,
+			cancellationToken);
+
+		if (user is null || !user.IsActive)
+		{
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
 		}
 
 		var (plainToken, newTokenHash) = tokenService.GenerateRefreshToken();
