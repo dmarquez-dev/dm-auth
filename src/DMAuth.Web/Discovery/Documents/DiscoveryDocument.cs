@@ -81,6 +81,12 @@ public record DiscoveryDocument
 	public IReadOnlyList<string> TokenEndpointAuthMethodsSupported { get; init; } = [];
 
 	/// <summary>
+	///		The client authentication methods supported at the revocation endpoint (RFC 8414).
+	/// </summary>
+	[JsonPropertyName("revocation_endpoint_auth_methods_supported")]
+	public IReadOnlyList<string> RevocationEndpointAuthMethodsSupported { get; init; } = [];
+
+	/// <summary>
 	///		The PKCE code challenge methods supported by this server.
 	/// </summary>
 	[JsonPropertyName("code_challenge_methods_supported")]
