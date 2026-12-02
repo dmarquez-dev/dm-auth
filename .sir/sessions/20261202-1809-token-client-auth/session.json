@@ -1,0 +1,49 @@
+{
+  "id": "20261202-1809-token-client-auth",
+  "name": "token-client-auth",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "started": "2026-12-02T18:09:05Z",
+  "ended": "2026-12-02T20:06:37Z",
+  "parent": null,
+  "children": [],
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Make DM Auth's token and revocation endpoints authenticate external clients the way standard OIDC libraries expect. POST /connect/token accepts client_secret_basic (Authorization: Basic, URL-decoded halves per RFC 6749 §2.3.1), rejects credentials sent both ways with 400 invalid_request, and answers a wrong or malformed Basic header with 401 invalid_client and a Basic WWW-Authenticate challenge; client_secret_post and public clients are unchanged. Discovery advertises none, client_secret_post and client_secret_basic for both the token and revocation endpoints. POST /connect/revoke authenticates the client through the same shared ClientCredentialReader and revokes a token only when it was issued to that client, still answering 200 otherwise (RFC 7009). Refresh rotation and code exchange refuse an inactive user with invalid_grant, and a successful password change revokes the user's outstanding refresh tokens. Five tasks run as a chain: integration tests first (red at base), then the inactive-user guard, password-change revocation, discovery, and the credential reader with client-bound revocation.",
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "61a554a2-d1c7-4828-a88d-6e47560cbbc0",
+      "sir": "1.0.62",
+      "started": "2026-12-02T18:09:05Z",
+      "ended": "2026-12-02T18:11:09Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "ffaee558-54fb-4197-900a-a05bf1c40598",
+      "sir": "1.0.62",
+      "started": "2026-12-02T18:17:11Z",
+      "ended": "2026-12-02T18:48:32Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "ba8b772a-2ee0-4015-b1da-51dc3e1ab3e8",
+      "sir": "1.0.62",
+      "started": "2026-12-02T18:50:04Z",
+      "ended": "2026-12-02T19:51:07Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "bca4db34-fb33-4b4b-b35a-9a819097992e",
+      "sir": "1.0.62",
+      "started": "2026-12-02T19:53:04Z",
+      "ended": "2026-12-02T20:06:37Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 2, "reviewRounds": 0 },
+  "pushed": true
+}
