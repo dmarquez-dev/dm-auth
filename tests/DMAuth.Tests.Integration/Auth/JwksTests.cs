@@ -169,6 +169,10 @@ public class JwksTests(IntegrationTestFactory factory)
 			formFields.Add(new("scope", scope));
 		}
 
+		formFields.Add(await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+			httpClient,
+			TestCancellationToken));
+
 		var response = await httpClient.PostAsync(
 			"/connect/consent",
 			new FormUrlEncodedContent(formFields),

@@ -267,6 +267,81 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 	}
 
+	[Fact]
+	public async Task ExchangeToken_WithValidRequest_ReturnsNoStoreCacheHeaders()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etnostore-{suffix}@example.com",
+			$"etnostore-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+
+		// Act
+		var response = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+		response.Headers.CacheControl.Should().NotBeNull();
+		response.Headers.CacheControl!.NoStore.Should().BeTrue();
+		response.Headers.Pragma.Select(pragma =>
+				pragma.Name)
+			.Should()
+			.Contain("no-cache");
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenCodeNotFound_ReturnsNoStoreCacheHeaders()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etnostorebad-{suffix}@example.com",
+			$"etnostorebad-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+
+		// Act
+		var response = await ExchangeCodeRawAsync(httpClient, oauthClientId, "nonexistent_code");
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		response.Headers.CacheControl.Should().NotBeNull();
+		response.Headers.CacheControl!.NoStore.Should().BeTrue();
+		response.Headers.Pragma.Select(pragma =>
+				pragma.Name)
+			.Should()
+			.Contain("no-cache");
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WithEmptyForm_Returns400WithNoStoreCacheHeaders()
+	{
+		// Arrange
+		var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		var formData = new FormUrlEncodedContent([]);
+
+		// Act
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		response.Headers.CacheControl.Should().NotBeNull();
+		response.Headers.CacheControl!.NoStore.Should().BeTrue();
+		response.Headers.Pragma.Select(pragma =>
+				pragma.Name)
+			.Should()
+			.Contain("no-cache");
+	}
+
 	private async Task<(string OAuthClientId, string ClientSecret)> RegisterConfidentialClientAsync(
 		HttpClient httpClient)
 	{
@@ -327,6 +402,10 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 		{
 			formFields.Add(new("scope", scope));
 		}
+
+		formFields.Add(await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+			httpClient,
+			TestCancellationToken));
 
 		var response = await httpClient.PostAsync(
 			"/connect/consent",

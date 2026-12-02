@@ -6,9 +6,11 @@ using DMAuth.Application.Common.Settings;
 using DMAuth.Infrastructure;
 using DMAuth.Web.Common.CurrentUser;
 using DMAuth.Web.Common.Middleware;
+using DMAuth.Web.Common.Settings;
 using DMAuth.Web.Common.SigningKey;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Serilog;
@@ -78,6 +80,29 @@ builder.Services
 			return Task.CompletedTask;
 		};
 	});
+
+// Protect the consent form POSTs with a synchronizer token. The cookie travels on the
+// cross-site native form POSTs from the SPA, exactly like the session cookie above.
+builder.Services.AddAntiforgery(options =>
+{
+	options.FormFieldName = "__RequestVerificationToken";
+	options.Cookie.Name = "dm_auth_antiforgery";
+	options.Cookie.HttpOnly = true;
+	options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+	options.Cookie.SameSite = SameSiteMode.None;
+});
+
+// Bind the SPA settings once and fail startup on a malformed Client:BaseUrl.
+builder.Services
+	.AddOptions<ClientSettings>()
+	.Bind(builder.Configuration.GetSection(ClientSettings.SectionName))
+	.Validate(
+		settings =>
+			settings.HasValidBaseUrl(),
+		"Client:BaseUrl must be empty or an absolute http or https URL.")
+	.ValidateOnStart();
+builder.Services.AddSingleton(provider =>
+	provider.GetRequiredService<IOptions<ClientSettings>>().Value);
 
 // Add controllers
 builder.Services.AddControllers()

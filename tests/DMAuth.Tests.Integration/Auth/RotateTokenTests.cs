@@ -84,6 +84,38 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 	}
 
 	[Fact]
+	public async Task RotateToken_WhenTokenNotFound_ReturnsNoStoreCacheHeaders()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rotnostore-{suffix}@example.com",
+			$"rotnostore-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+
+		var formData = new FormUrlEncodedContent(
+		[
+			new("grant_type", "refresh_token"),
+			new("client_id", oauthClientId),
+			new("refresh_token", "nonexistent_refresh_token"),
+		]);
+
+		// Act
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		response.Headers.CacheControl.Should().NotBeNull();
+		response.Headers.CacheControl!.NoStore.Should().BeTrue();
+		response.Headers.Pragma.Select(pragma =>
+				pragma.Name)
+			.Should()
+			.Contain("no-cache");
+	}
+
+	[Fact]
 	public async Task RotateToken_WithValidRequest_Returns200Ok()
 	{
 		var suffix = Guid.NewGuid().ToString("N")[..8];
@@ -274,6 +306,9 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 			new("code_challenge_method", "S256"),
 			new("scope", "openid"),
 			new("scope", "offline_access"),
+			await IntegrationTestFactory.GetConsentAntiforgeryFieldAsync(
+				httpClient,
+				TestCancellationToken),
 		]);
 
 		var response = await httpClient.PostAsync("/connect/consent", formData, TestCancellationToken);

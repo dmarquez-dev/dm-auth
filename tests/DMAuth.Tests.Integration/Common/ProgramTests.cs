@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Options;
 
 namespace DMAuth.Tests.Integration.Common;
 
@@ -54,6 +55,25 @@ public class ProgramTests
 		act.Should()
 			.Throw<InvalidOperationException>()
 			.WithMessage("*Key Vault connection string cannot be empty.*");
+	}
+
+	[Fact]
+	public void Startup_WithMalformedClientBaseUrl_ThrowsOptionsValidationException()
+	{
+		// Arrange
+		// IntegrationTestFactory turns the Key Vault switch off, so the only startup failure
+		// left to observe is the Client:BaseUrl validation.
+		using var baseFactory = new IntegrationTestFactory();
+		using var factory = baseFactory.WithWebHostBuilder(builder =>
+			builder.UseSetting("Client:BaseUrl", "not a url"));
+
+		// Act
+		var act = () =>
+			factory.CreateClient();
+
+		// Assert
+		act.Should()
+			.Throw<OptionsValidationException>();
 	}
 
 	/// <summary>
