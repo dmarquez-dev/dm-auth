@@ -20,4 +20,10 @@ describe('consentApi', () => {
     await consentApi.getAntiforgeryToken()
     expect(apiClient.get).toHaveBeenCalledWith('/connect/consent/antiforgery')
   })
+
+  it('getConsentClient() GETs /connect/consent/client with the client_id query parameter', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { clientName: 'Acme Portal' } })
+    await consentApi.getConsentClient('my-app')
+    expect(apiClient.get).toHaveBeenCalledWith('/connect/consent/client', { params: { client_id: 'my-app' } })
+  })
 })

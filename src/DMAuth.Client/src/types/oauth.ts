@@ -22,3 +22,8 @@ export interface ConsentAntiforgeryToken {
   fieldName: string
   token: string
 }
+
+/** The 200 body of GET /connect/consent/client (contract: ConsentClient). */
+export interface ConsentClient {
+  clientName: string
+}

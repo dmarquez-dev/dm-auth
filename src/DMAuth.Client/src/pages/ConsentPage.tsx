@@ -46,6 +46,16 @@ export function ConsentPage() {
   })
   const formsReady = antiforgery !== undefined
 
+  // The name is cosmetic: while it loads, or if it cannot be fetched, the requester is
+  // labelled with the client_id and consent is never blocked on it.
+  const { data: consentClient } = useQuery({
+    queryKey: ['consentClient', clientId],
+    queryFn: () => consentApi.getConsentClient(clientId).then(response => response.data),
+    enabled: isAuthenticated && clientId !== '',
+    staleTime: Infinity,
+  })
+  const clientName = consentClient?.clientName
+
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -85,9 +95,16 @@ export function ConsentPage() {
             </div>
             <h1 className="text-lg font-semibold text-gray-900">Authorize access</h1>
             <p className="mt-1 text-sm text-gray-500">
-              <span className="font-mono text-xs bg-gray-100 px-1.5 py-0.5 rounded text-gray-700">{clientId}</span>
+              {clientName ? (
+                <span className="font-medium text-gray-900">{clientName}</span>
+              ) : (
+                <span className="font-mono text-xs bg-gray-100 px-1.5 py-0.5 rounded text-gray-700">{clientId}</span>
+              )}
               {' '}is requesting access to your account
             </p>
+            {clientName ? (
+              <p className="mt-1 text-xs text-gray-400">Client ID: {clientId}</p>
+            ) : null}
           </div>
 
           <div className="mb-6">
