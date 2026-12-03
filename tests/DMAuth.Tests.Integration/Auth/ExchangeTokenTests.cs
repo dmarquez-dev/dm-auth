@@ -40,6 +40,40 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+		});
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WithUnsupportedGrantType_Returns400UnsupportedGrantType()
+	{
+		// Arrange
+		var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		var formData = new FormUrlEncodedContent(
+		[
+			new("grant_type", "password"),
+			new("client_id", "dmauth_some_client"),
+			new("username", "someone@example.com"),
+			new("password", "Secure1!"),
+		]);
+
+		// Act
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "unsupported_grant_type",
+		});
 	}
 
 	[Fact]
@@ -88,7 +122,7 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 	}
 
 	[Fact]
-	public async Task ExchangeToken_WhenClientNotFound_Returns404NotFound()
+	public async Task ExchangeToken_WhenClientNotFound_Returns401InvalidClient()
 	{
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
@@ -107,7 +141,12 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
-		response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
 	}
 
 	[Fact]
@@ -133,6 +172,12 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_grant",
+			["error_description"] = "Authorization code is invalid.",
+		});
 	}
 
 	[Fact]
@@ -388,8 +433,11 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
 		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
 			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
 	}
@@ -418,8 +466,11 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_request");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+		});
 	}
 
 	[Fact]
@@ -474,10 +525,114 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
 		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
 			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenRacingExchangesPresentSameCode_LoserReturns400AndRevokesWinnersFamily()
+	{
+		// Arrange
+		const string winner = "first-exchange";
+		const string loser = "second-exchange";
+		var raceGate = new RaceGate();
+		await using var raceHost = RaceGateHost.Create(factory, raceGate);
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await RaceGateHost.CreateAuthenticatedClientAsync(
+			raceHost,
+			$"etrace-{suffix}",
+			TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient, ["openid", "offline_access"]);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid", "offline_access"]);
+
+		// Act
+		var winnerPending = SendGatedExchangeAsync(
+			httpClient,
+			oauthClientId,
+			code,
+			winner);
+		await raceGate.WaitForArrivalAsync(winner, TestCancellationToken);
+		var loserPending = SendGatedExchangeAsync(
+			httpClient,
+			oauthClientId,
+			code,
+			loser);
+		await raceGate.WaitForArrivalAsync(loser, TestCancellationToken);
+
+		var winnerResponse = await raceGate.ReleaseAsync(winner, winnerPending, TestCancellationToken);
+		var loserResponse = await raceGate.ReleaseAsync(loser, loserPending, TestCancellationToken);
+
+		// Assert
+		winnerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var winnerJson = await winnerResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		winnerJson.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+
+		loserResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var loserBody = await ReadErrorBodyAsync(loserResponse);
+		loserBody.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_grant",
+			["error_description"] = "Authorization code has already been used.",
+		});
+
+		var familyResponse = await RotateRawAsync(
+			httpClient,
+			oauthClientId,
+			winnerJson.GetProperty("refresh_token").GetString()!);
+		familyResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var familyBody = await ReadErrorBodyAsync(familyResponse);
+		familyBody.Should().ContainKey("error").WhoseValue.Should().Be("invalid_grant");
+	}
+
+	private Task<HttpResponseMessage> SendGatedExchangeAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string code,
+		string participant)
+	{
+		var formFields = BuildCodeExchangeFields(code);
+		formFields.Add(new("client_id", oauthClientId));
+
+		var request = RaceGate.CreateRequest(
+			HttpMethod.Post,
+			"/connect/token",
+			new FormUrlEncodedContent(formFields),
+			participant);
+
+		return httpClient.SendAsync(request, TestCancellationToken);
+	}
+
+	private async Task<HttpResponseMessage> RotateRawAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string refreshToken)
+	{
+		var formData = new FormUrlEncodedContent(
+		[
+			new("grant_type", "refresh_token"),
+			new("client_id", oauthClientId),
+			new("refresh_token", refreshToken),
+		]);
+
+		return await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+	}
+
+	private async Task<Dictionary<string, string>> ReadErrorBodyAsync(HttpResponseMessage response)
+	{
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+
+		return json.EnumerateObject()
+			.ToDictionary(
+				member =>
+					member.Name,
+				member =>
+					member.Value.ToString());
 	}
 
 	private static List<KeyValuePair<string, string>> BuildCodeExchangeFields(string code) =>

@@ -61,7 +61,7 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 	}
 
 	[Fact]
-	public async Task RotateToken_WhenTokenNotFound_Returns401Unauthorized()
+	public async Task RotateToken_WhenTokenNotFound_Returns400InvalidGrant()
 	{
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
@@ -80,7 +80,9 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
-		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().ContainKey("error").WhoseValue.Should().Be("invalid_grant");
 	}
 
 	[Fact]
@@ -106,7 +108,9 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
 		// Assert
-		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().ContainKey("error").WhoseValue.Should().Be("invalid_grant");
 		response.Headers.CacheControl.Should().NotBeNull();
 		response.Headers.CacheControl!.NoStore.Should().BeTrue();
 		response.Headers.Pragma.Select(pragma =>
@@ -164,7 +168,7 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 	}
 
 	[Fact]
-	public async Task RotateToken_WhenPresentingRotatedToken_Returns401Unauthorized()
+	public async Task RotateToken_WhenPresentingRotatedToken_Returns400InvalidGrant()
 	{
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
@@ -180,7 +184,9 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 		// Present the original (now revoked) token again — should be rejected as reuse
 		var response = await RotateTokenRawAsync(httpClient, oauthClientId, originalRefreshToken);
 
-		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().ContainKey("error").WhoseValue.Should().Be("invalid_grant");
 	}
 
 	[Fact]
@@ -281,6 +287,91 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 		response.StatusCode.Should().Be(HttpStatusCode.OK);
 		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
 		json.GetProperty("refresh_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task RotateToken_WhenRacingRotationsPresentSameToken_LoserReturns400AndRevokesWinnersFamily()
+	{
+		// Arrange
+		const string winner = "first-rotation";
+		const string loser = "second-rotation";
+		var raceGate = new RaceGate();
+		await using var raceHost = RaceGateHost.Create(factory, raceGate);
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await RaceGateHost.CreateAuthenticatedClientAsync(
+			raceHost,
+			$"rotrace-{suffix}",
+			TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetInitialTokensAsync(httpClient);
+
+		// Act
+		var winnerPending = SendGatedRotationAsync(
+			httpClient,
+			oauthClientId,
+			refreshToken,
+			winner);
+		await raceGate.WaitForArrivalAsync(winner, TestCancellationToken);
+		var loserPending = SendGatedRotationAsync(
+			httpClient,
+			oauthClientId,
+			refreshToken,
+			loser);
+		await raceGate.WaitForArrivalAsync(loser, TestCancellationToken);
+
+		var winnerResponse = await raceGate.ReleaseAsync(winner, winnerPending, TestCancellationToken);
+		var loserResponse = await raceGate.ReleaseAsync(loser, loserPending, TestCancellationToken);
+
+		// Assert
+		winnerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var winnerJson = await winnerResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		var winnerRefreshToken = winnerJson.GetProperty("refresh_token").GetString();
+		winnerRefreshToken.Should().NotBeNullOrEmpty();
+
+		loserResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var loserBody = await ReadErrorBodyAsync(loserResponse);
+		loserBody.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_grant",
+			["error_description"] = "Refresh token has already been used.",
+		});
+
+		var familyResponse = await RotateTokenRawAsync(httpClient, oauthClientId, winnerRefreshToken!);
+		familyResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var familyBody = await ReadErrorBodyAsync(familyResponse);
+		familyBody.Should().ContainKey("error").WhoseValue.Should().Be("invalid_grant");
+	}
+
+	private Task<HttpResponseMessage> SendGatedRotationAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string refreshToken,
+		string participant)
+	{
+		var request = RaceGate.CreateRequest(
+			HttpMethod.Post,
+			"/connect/token",
+			new FormUrlEncodedContent(
+			[
+				new("grant_type", "refresh_token"),
+				new("client_id", oauthClientId),
+				new("refresh_token", refreshToken),
+			]),
+			participant);
+
+		return httpClient.SendAsync(request, TestCancellationToken);
+	}
+
+	private async Task<Dictionary<string, string>> ReadErrorBodyAsync(HttpResponseMessage response)
+	{
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+
+		return json.EnumerateObject()
+			.ToDictionary(
+				member =>
+					member.Name,
+				member =>
+					member.Value.ToString());
 	}
 
 	private async Task<(string OAuthClientId, string ClientSecret)> RegisterConfidentialClientAsync(
