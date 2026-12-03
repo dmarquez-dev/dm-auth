@@ -1,0 +1,104 @@
+# frozen: 20261202-2051-consent-client-name, Gate 2
+#
+# HTTP boundary between T1 (API: src/DMAuth.Application + src/DMAuth.Web, implements)
+# and T2 (SPA: src/DMAuth.Client, consumes through consentApi.getConsentClient).
+# Only the operation this session adds is declared here; every other endpoint keeps
+# its behaviour at base a6b9efc.
+#
+# Runtime declarations and their source homes (import them; never re-declare):
+#   - GetConsentClientResponse (C#, the 200 body): positional record
+#       GetConsentClientResponse(string ClientName)
+#     in src/DMAuth.Application/Features/Auth/GetConsentClient/GetConsentClientResponse.cs,
+#     owned by T1. Returned directly as the HTTP body (no Web-layer response model, per the
+#     .NET server discipline, Solution and layers). ASP.NET Core's default camelCase JSON
+#     policy (Program.cs:108-110 adds only an enum converter) serializes it as {"clientName": ...}.
+#   - ConsentClient (TypeScript, the same 200 body):
+#       export interface ConsentClient { clientName: string }
+#     in src/DMAuth.Client/src/types/oauth.ts, owned by T2, beside ConsentAntiforgeryToken
+#     (oauth.ts:20-24 at base). consentApi.ts and ConsentPage.tsx import it from there.
+#
+# Application query (internal to T1, listed so the error mapping below is traceable):
+#   GetConsentClientQuery(string OAuthClientId) : IRequest<TypedResult<GetConsentClientResponse>>
+#   in Features/Auth/GetConsentClient/, with GetConsentClientHandler (over
+#   IClientRepository.FindByClientIdAsync) and GetConsentClientValidator.
+#
+# Inactive clients are treated as unknown (404). Evidence: every handler that resolves a
+# client for the authorization flow refuses an inactive one -- AuthorizeHandler.cs:37,
+# GrantConsentHandler.cs:42, DenyConsentHandler.cs:34 (all at base a6b9efc) -- so no
+# authorization request for an inactive client is ever redirected to the consent page
+# (AuthController.cs:132 is reached only after AuthorizeCommand succeeds), and a name
+# lookup for one has no legitimate caller. Returning 404 keeps the endpoint to the
+# outcomes Gate 1 named and the SPA falls back to the client_id, exactly as for an
+# unknown client. The 404 message does not distinguish inactive from absent.
+
+openapi: 3.1.0
+info:
+  title: DM Auth consent client name (session contract)
+  version: 20261202-2051
+paths:
+  /connect/consent/client:
+    get:
+      operationId: getConsentClient
+      summary: Resolves an OAuth client_id to the client's registered display name.
+      description: |
+        Declared on AuthController ([Route("connect")]) as [HttpGet("consent/client")] with
+        [Authorize] and no scheme argument, exactly like GET consent/antiforgery
+        (AuthController.cs:140-141 at base), so it is authenticated by the cookie session
+        (dm_auth_session). Read-only: writes nothing, needs no antiforgery token.
+        The SPA calls it through apiClient (withCredentials) as
+        GET /connect/consent/client?client_id=<url-encoded client_id>.
+        Evaluation order: authentication (401), then request validation (400), then the
+        client lookup (404 or 200).
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          description: The public OAuth 2.0 client identifier, as it appears in the consent URL.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: |
+            A client with this ClientId exists and IsActive is true. The body carries its
+            ClientName exactly as stored (Client.cs:20).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentClient"
+        "400":
+          description: |
+            client_id is missing, empty, or does not begin with OAuth:ClientIdPrefix (ordinal),
+            the same rule GetAuthorizationDetailsValidator and DenyConsentValidator apply.
+            Produced by the validation pipeline (ValidationBehavior -> ExceptionHandlingMiddleware)
+            or by framework model binding; the body shape is not part of this contract.
+        "401":
+          description: No authenticated session. Empty body (cookie handler), as for consent/antiforgery.
+        "404":
+          description: |
+            No client has this client_id, or the client exists but is inactive.
+            Body {"message": string} via ApiControllerBase.MapError (ResultError.NotFound).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string }
+
+components:
+  schemas:
+    ConsentClient:
+      type: object
+      required: [clientName]
+      additionalProperties: false
+      properties:
+        clientName:
+          type: string
+          description: Client.ClientName of the resolved client.
+
+# SPA behaviour bound to this operation (consumer T2):
+#   - consentApi.getConsentClient(clientId: string) calls
+#     apiClient.get<ConsentClient>('/connect/consent/client', { params: { client_id: clientId } }).
+#   - Any non-2xx outcome (400, 401, 404, network error) is a failed fetch to the page. The page
+#     then labels the requester with the client_id; it never shows an error for this query, and
+#     the query never affects Allow/Deny enablement, which depends only on the antiforgery token.
