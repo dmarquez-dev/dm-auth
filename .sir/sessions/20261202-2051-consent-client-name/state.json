@@ -1,0 +1,80 @@
+{
+  "session": "20261202-2051-consent-client-name",
+  "updatedAt": "2026-12-02T23:25:56Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261202-2051-consent-client-name",
+  "branch": "fix/consent-client-name",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "at a6b9efc in the worktree: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj",
+      "runnable": true,
+      "probe": "at a6b9efc in the worktree: Passed! - Failed: 0, Passed: 271, Skipped: 0, Total: 271"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+      "runnable": true,
+      "probe": "at a6b9efc in the worktree: Passed! - Failed: 0, Passed: 153, Skipped: 0, Total: 153"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "re-probed at d3620a3 in the worktree at Gate 3: Test Files 17 passed (17), Tests 160 passed (160)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "re-probed at d3620a3 in the worktree at Gate 3: ✖ 12 problems (4 errors, 8 warnings), exit=1 (the pre-existing base problems, per T2 criterion 21 as amended by A1)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "re-probed at d3620a3 in the worktree at Gate 3: ✓ built, exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "a6b9efc0ce5572ad748725fa3f25ccf8f7c60199", "commit": "d8d356dfeee54a9cbada6dbba7c7735452246c5b", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "a6b9efc0ce5572ad748725fa3f25ccf8f7c60199", "commit": "d3620a318759f534ca7487205024ea2cabbc89df", "model": "opus" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "taskId": "T2",
+      "question": "T2 criterion 21 requires the client lint summary to still read '6 problems (4 errors, 2 warnings)', but that base figure was measured on a scratch copy without src/DMAuth.Client/coverage/, which is tracked at a6b9efc and adds 6 'Unused eslint-disable directive' warnings; the real tree lints to 12 (4 errors, 8 warnings) while the criterion's pipeline (no task file named) prints 0. How should the clause be amended?",
+      "reason": "expensive-to-reverse",
+      "options": [
+        {
+          "summary": "Amend the summary clause to the true base figure, 12 problems (4 errors, 8 warnings), and judge 21 on that and the pipeline (0).",
+          "rationale": "The pipeline is the operative check that lint names no task file and it passes; the summary figure is a drift guard that was measured on the wrong tree.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Client/coverage/", "T2-review scratch lint.txt"] }
+        },
+        {
+          "summary": "Amend the clause to count problems outside coverage/ only: 4 errors and 2 warnings.",
+          "rationale": "Keeps the guard's original figure, applied to the real tree with coverage/ excluded.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Client/coverage/", "T2-review scratch lint.txt"] }
+        },
+        {
+          "summary": "Amend as in option 1, and carry ignoring/untracking coverage/ to the backlog at Gate 3.",
+          "rationale": "Same amendment, and removes the drift source for later sessions without touching files outside T2's ownership now.",
+          "evidence": { "kind": "judgment" }
+        }
+      ],
+      "resolved": true,
+      "answer": "Use 12 problems: amend criterion 21's summary clause to the true base figure, 12 problems (4 errors, 8 warnings); the pipeline check (no T2 file named, prints 0) stays as written."
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E1",
+      "artifact": "manifest.json",
+      "before": "T2 criterion 21: lint summary line still reads 6 problems (4 errors, 2 warnings).",
+      "after": "T2 criterion 21: lint summary line still reads 12 problems (4 errors, 8 warnings), the six tracked coverage/*.js files included.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 1, "reviewRounds": 0 }
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { ConsentPage } from './ConsentPage'
@@ -10,6 +10,7 @@ import type { User } from '../types/auth'
 vi.mock('../api/consentApi', () => ({
   consentApi: {
     getAntiforgeryToken: vi.fn(),
+    getConsentClient: vi.fn(),
   },
 }))
 
@@ -53,8 +54,10 @@ describe('ConsentPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(consentApi.getAntiforgeryToken).mockResolvedValue({ data: ANTIFORGERY_TOKEN } as never)
+    vi.mocked(consentApi.getConsentClient).mockResolvedValue({ data: { clientName: 'My Application' } } as never)
   })
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   })
@@ -195,5 +198,73 @@ describe('ConsentPage', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
     await screen.findByRole('alert')
     expect(screen.getByRole('button', { name: /deny/i })).toBeDisabled()
+  })
+
+  it('shows the client name with the client ID as secondary detail once the name is fetched', async () => {
+    vi.mocked(consentApi.getConsentClient).mockResolvedValueOnce({ data: { clientName: 'Acme Portal' } } as never)
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    expect(await screen.findByText('Acme Portal')).toBeInTheDocument()
+    expect(screen.getByText('Client ID: my-app')).toBeInTheDocument()
+    expect(screen.queryByText('my-app')).toBeNull()
+    expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
+  })
+
+  it('labels the requester with the client ID when the client name is not found', async () => {
+    vi.useFakeTimers()
+    const notFound = Object.assign(new Error('Request failed with status code 404'), {
+      isAxiosError: true,
+      response: { status: 404, data: { message: 'Client not found.' } },
+    })
+    vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(notFound)
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await act(() => vi.runAllTimersAsync())
+    expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
+    expect(screen.getByText('my-app')).toBeInTheDocument()
+    expect(screen.queryByText('Client ID: my-app')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('labels the requester with the client ID when the client name cannot be fetched', async () => {
+    vi.useFakeTimers()
+    vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await act(() => vi.runAllTimersAsync())
+    expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
+    expect(screen.getByText('my-app')).toBeInTheDocument()
+    expect(screen.queryByText('Client ID: my-app')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('enables the Allow access and Deny buttons while the client name is still loading', async () => {
+    vi.useFakeTimers()
+    vi.mocked(consentApi.getConsentClient).mockReturnValueOnce(new Promise(() => {}))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await act(() => vi.runAllTimersAsync())
+    expect(screen.getByRole('button', { name: /allow access/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /deny/i })).toBeEnabled()
+  })
+
+  it('enables the Allow access and Deny buttons when the client name cannot be fetched', async () => {
+    vi.useFakeTimers()
+    vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser)
+    await act(() => vi.runAllTimersAsync())
+    expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
+    expect(screen.getByRole('button', { name: /allow access/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /deny/i })).toBeEnabled()
+  })
+
+  it('navigates an unauthenticated user to /login without fetching the client name', async () => {
+    setup(`/consent${VALID_PARAMS}`, null)
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(consentApi.getConsentClient).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch the client name when the client_id parameter is missing', async () => {
+    vi.useFakeTimers()
+    setup('/consent?redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=abc123', testUser)
+    await act(() => vi.runAllTimersAsync())
+    expect(screen.getByText(/invalid authorization request/i)).toBeInTheDocument()
+    expect(consentApi.getConsentClient).not.toHaveBeenCalled()
   })
 })

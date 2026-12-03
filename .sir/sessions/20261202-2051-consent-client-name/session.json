@@ -1,0 +1,49 @@
+{
+  "id": "20261202-2051-consent-client-name",
+  "name": "consent-client-name",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "started": "2026-12-02T20:51:17Z",
+  "ended": "2026-12-03T02:49:12Z",
+  "parent": null,
+  "children": [],
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "The consent page labels the requesting OAuth client with its raw client_id, which DM Fitness's sign-in exposed. This session adds an authenticated GET /connect/consent/client?client_id=<id> on AuthController, backed by a new GetConsentClient Application query over IClientRepository.FindByClientIdAsync. It returns 200 with { clientName } for an active client, 404 for an unknown or inactive one, 400 for a missing or malformed client_id, and 401 without a session. The SPA calls it through consentApi.getConsentClient, and ConsentPage shows the client name as the requester label with 'Client ID: <client_id>' as secondary detail. While the name loads or if its fetch fails, the page falls back to the client_id, and Allow/Deny still depend only on the antiforgery token. T1 (backend) and T2 (frontend) run in parallel, with unit, integration and Vitest tests, plus one human check against DM Fitness.",
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "bb99b8c3-459d-4e2d-812c-ae3f9b9c83ba",
+      "sir": "1.0.62",
+      "started": "2026-12-02T20:51:17Z",
+      "ended": "2026-12-02T20:54:28Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "f08dde09-b2d4-41df-b792-3827097e061a",
+      "sir": "1.0.62",
+      "started": "2026-12-02T20:58:34Z",
+      "ended": "2026-12-02T21:19:07Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "abaa6881-5987-444b-86cd-f7d5a2517336",
+      "sir": "1.0.62",
+      "started": "2026-12-02T21:20:25Z",
+      "ended": "2026-12-02T23:05:46Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "9d46f801-53ae-44d8-be95-b255562a42d1",
+      "sir": "1.0.62",
+      "started": "2026-12-02T23:21:41Z",
+      "ended": "2026-12-03T02:49:12Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 1, "reviewRounds": 0 },
+  "pushed": true
+}
