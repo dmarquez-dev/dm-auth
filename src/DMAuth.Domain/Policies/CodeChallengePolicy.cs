@@ -2,11 +2,12 @@ namespace DMAuth.Domain.Policies;
 
 /// <summary>
 ///		Enforces validation rules for PKCE code challenges per RFC 7636.
+///		Only the S256 method is supported, so a challenge is the unpadded Base64url encoding
+///		of a SHA-256 hash: exactly 43 characters from A-Z, a-z, 0-9, hyphen and underscore.
 /// </summary>
 public static class CodeChallengePolicy
 {
-	private const int MinimumLength = 43;
-	private const int MaximumLength = 128;
+	private const int RequiredLength = 43;
 
 	/// <summary>
 	///		Validates a code challenge string against all PKCE format rules.
@@ -26,16 +27,16 @@ public static class CodeChallengePolicy
 
 		var violations = new List<string>();
 
-		if (value.Length is < MinimumLength or > MaximumLength)
+		if (value.Length is not RequiredLength)
 		{
 			violations.Add(
-				$"Code challenge must be between {MinimumLength} and {MaximumLength} characters.");
+				$"Code challenge must be exactly {RequiredLength} characters.");
 		}
 
 		if (!IsValidBase64Url(value))
 		{
 			violations.Add(
-				"Code challenge must use only Base64url characters (A-Z, a-z, 0-9, '-', '_', '.').");
+				"Code challenge must use only Base64url characters (A-Z, a-z, 0-9, '-', '_').");
 		}
 
 		return violations.Count is 0
@@ -46,5 +47,5 @@ public static class CodeChallengePolicy
 	private static bool IsValidBase64Url(string value) =>
 		value.All(character =>
 			char.IsAsciiLetterOrDigit(character)
-			|| character is '-' or '_' or '.');
+			|| character is '-' or '_');
 }

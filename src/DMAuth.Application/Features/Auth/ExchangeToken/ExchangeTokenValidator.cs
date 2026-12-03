@@ -1,4 +1,5 @@
 using DMAuth.Application.Common.Settings;
+using DMAuth.Domain.Policies;
 using FluentValidation;
 
 namespace DMAuth.Application.Features.Auth.ExchangeToken;
@@ -39,6 +40,14 @@ public sealed class ExchangeTokenValidator
 
 		RuleFor(command =>
 			command.CodeVerifier)
-			.NotEmpty();
+			.Custom((codeVerifier, context) =>
+			{
+				var policyResult = CodeVerifierPolicy.Validate(codeVerifier);
+
+				foreach (var violation in policyResult.Violations)
+				{
+					context.AddFailure(violation);
+				}
+			});
 	}
 }

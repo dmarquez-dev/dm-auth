@@ -30,19 +30,29 @@ public class CodeChallengeTests
 	[Fact]
 	public void Constructor_WithChallengeTooShort_ThrowsDomainException()
 	{
-		var act = () => new CodeChallenge(new string('a', 42));
+		// Arrange
+		var challenge = new string('a', 42);
 
+		// Act
+		var act = () => new CodeChallenge(challenge);
+
+		// Assert
 		act.Should().Throw<DomainException>()
-			.WithMessage("*between 43 and 128 characters*");
+			.WithMessage("*exactly 43 characters*");
 	}
 
 	[Fact]
 	public void Constructor_WithChallengeTooLong_ThrowsDomainException()
 	{
-		var act = () => new CodeChallenge(new string('a', 129));
+		// Arrange
+		var challenge = new string('a', 129);
 
+		// Act
+		var act = () => new CodeChallenge(challenge);
+
+		// Assert
 		act.Should().Throw<DomainException>()
-			.WithMessage("*between 43 and 128 characters*");
+			.WithMessage("*exactly 43 characters*");
 	}
 
 	[Fact]
