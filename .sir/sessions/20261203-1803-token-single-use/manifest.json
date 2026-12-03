@@ -1,0 +1,197 @@
+{
+  "session": "20261203-1803-token-single-use",
+  "track": "standard",
+  "baseBranch": "main",
+  "createdAt": "2026-12-03T18:40:35Z",
+  "contracts": [
+    "contracts/IUnitOfWork.cs",
+    "contracts/IRefreshTokenRepository.cs",
+    "contracts/single-use-token-endpoint.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "DA-008: exact S256 code_challenge format and code_verifier validation",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Domain/Policies/CodeChallengePolicy.cs",
+        "src/DMAuth.Domain/Policies/CodeVerifierPolicy.cs",
+        "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenValidator.cs",
+        "tests/DMAuth.Tests.Unit/Domain/Policies/CodeChallengePolicyTests.cs",
+        "tests/DMAuth.Tests.Unit/Domain/Policies/CodeVerifierPolicyTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenValidatorTests.cs",
+        "tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "CodeChallengePolicy.Validate rejects a 44-character value drawn only from A-Z a-z 0-9 - _ (at f525a6f it accepts 43-128 characters, CodeChallengePolicy.cs:8-9 and :29). Evidence: a CodeChallengePolicyTests test for the 44-character value, shown failing at the task's startRef (red step: command and failure in the report), passing under `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~CodeChallengePolicyTests\"` (audit DA-008 Verify).",
+        "CodeChallengePolicy.Validate rejects a 43-character value that contains '.' (at f525a6f CodeChallengePolicy.cs:49 allows '.'). Evidence: a CodeChallengePolicyTests test, red at the task's startRef, passing under the same filtered command (audit DA-008 Verify).",
+        "CodeChallengePolicy.Validate accepts a 43-character value that uses '-' and '_' together with letters and digits, and rejects a 42-character value. Evidence: CodeChallengePolicyTests tests passing under the same filtered command (preserved: both hold at f525a6f; newly tested for the 43-character '-'/'_' case).",
+        "No violation message CodeChallengePolicy can return names '.' as an allowed character, and the length message states exactly 43 characters (at f525a6f CodeChallengePolicy.cs:38 lists '.' and :32 says 'between 43 and 128'). Evidence: `grep -nF \"'.'\" src/DMAuth.Domain/Policies/CodeChallengePolicy.cs` prints nothing (prints 2 lines, :38 and :49, at f525a6f), and a CodeChallengePolicyTests test asserts the character-set violation text does not contain \"'.'\".",
+        "The existing CodeChallengePolicyTests that pinned the old rule no longer do: Validate_WithMaximumLengthChallenge_ReturnsCompliant (CodeChallengePolicyTests.cs:19-27 at f525a6f, asserts a 128-character value compliant) is removed or turned into a rejection test, and the assertions on \"between 43 and 128 characters\" (CodeChallengePolicyTests.cs:50, :62, :86 at f525a6f) assert the new length message. Evidence: `grep -n \"between 43 and 128\" tests/DMAuth.Tests.Unit/Domain/Policies/CodeChallengePolicyTests.cs` prints nothing, and the filtered CodeChallengePolicyTests run reports 0 failed.",
+        "A static policy src/DMAuth.Domain/Policies/CodeVerifierPolicy.cs exposes `public static PolicyResult Validate(string value)` that never throws, accepting a value iff it is 43-128 characters of A-Z a-z 0-9 - . _ ~ (RFC 7636 section 4.1). Encodes dotnet.md 'Value objects and policies': a policy is a static class with a single Validate method returning PolicyResult, and command validators call the policy directly. Evidence: CodeVerifierPolicyTests pass under `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~CodeVerifierPolicyTests\"`.",
+        "CodeVerifierPolicyTests cover length: a 42-character and a 129-character value are non-compliant, a 43-character and a 128-character value are compliant; one injected defect (widen the lower bound to 42 at its single site in CodeVerifierPolicy.cs) is shown to fail the 42-character test, the site named, the revert read back.",
+        "CodeVerifierPolicyTests cover the character set: a 43-character value containing each of '-', '.', '_', '~' is compliant, and a 43-character value containing '+' is non-compliant.",
+        "ExchangeTokenValidator rejects a 42-character code_verifier with a validation error on CodeVerifier (at f525a6f ExchangeTokenValidator.cs:40-42 only requires NotEmpty) by calling CodeVerifierPolicy. Evidence: a new tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenValidatorTests.cs test, red at the task's startRef, passing under `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~ExchangeTokenValidatorTests\"` (audit DA-008 Verify).",
+        "ExchangeTokenValidator accepts a command whose code_verifier is 43 characters and every other field valid, reporting no errors. Evidence: an ExchangeTokenValidatorTests test passing under the same filtered command.",
+        "Existing fixtures are unaffected: every code_challenge in the integration fixtures is 43 characters (new string('A', 43) or Base64Url of a SHA-256 hash) and every code_verifier is new('v', 43) at f525a6f. Evidence: `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~AuthorizeTests|FullyQualifiedName~GrantConsentTests|FullyQualifiedName~GetAuthorizationDetailsTests|FullyQualifiedName~ExchangeTokenTests\"` reports 0 failed, and no integration test file is modified.",
+        "`dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj` reports 0 failed (274 passed, 0 failed at f525a6f, measured by the orchestrator).",
+        "Every new or changed test is named MethodName_Scenario_ExpectedResult, lays out Arrange/Act/Assert under `// Arrange`, `// Act`, `// Assert` comment lines, and asserts with FluentAssertions only (dotnet-tests.md 'Naming', 'Structure', 'Assertions').",
+        "CodeVerifierPolicy and its Validate method carry XML documentation comments whose descriptions sit on their own lines indented two tabs after `///` (csharp-style.md 'XML documentation comments')."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Deterministic HTTP race tests for code exchange, rotation, revocation and password change",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/Auth/ExchangeTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/RotateTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/RevokeTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Users/ChangeUserPasswordTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/RaceGate*.cs"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "acceptance": [
+        "Exactly five new integration test methods carry 'Racing' in their name: one in ExchangeTokenTests (two exchanges of one code), one in RotateTokenTests (two rotations of one refresh token), two in RevokeTokenTests (revocation racing a rotation of the same token, one per commit order) and one in ChangeUserPasswordTests (a rotation committing while the password change is between staging its revocation and saving). Evidence: `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~Racing\"` discovers 5 tests (`grep -rn Racing tests src --include=*.cs` prints nothing at f525a6f).",
+        "The interleaving is forced, not hoped for: inside a host derived for the test with factory.WithWebHostBuilder, a gate in tests/DMAuth.Tests.Integration/Common/ wraps the real repositories (delegating every call) and holds each racing request after it has read the code or refresh token (for the password change: after RevokeByUserAsync returns) until the test releases it; the test releases the requests one at a time in an order it chooses, awaiting each response before the next release; every wait has a timeout; no Task.Delay, Thread.Sleep or retry loop is used (test.md 'Determinism': no sleeping, wait on the condition with a timeout). IntegrationTestFactory.cs is not modified.",
+        "The exchange Racing test: of two requests presenting the same code, both read before either commits, exactly one answers 200 with an access_token and the other answers 400 with body {\"error\":\"invalid_grant\",\"error_description\":\"Authorization code has already been used.\"} (contracts/single-use-token-endpoint.md sections 3.1 and 3.3).",
+        "The exchange Racing test also shows the loser revoked the winner's family: presenting the winner's refresh_token to POST /connect/token with grant_type=refresh_token afterwards answers 400 with error \"invalid_grant\".",
+        "The rotation Racing test: of two requests presenting the same refresh token, both read before either commits, exactly one answers 200 with a refresh_token and the other answers 400 with body {\"error\":\"invalid_grant\",\"error_description\":\"Refresh token has already been used.\"}; presenting the winner's new refresh_token afterwards answers 400 with error \"invalid_grant\" (family revoked).",
+        "The revoke test with the rotation released first: POST /connect/revoke answers 200 and the rotation answers 200. This holds at f525a6f by design (preserved); it exists to catch a concurrency conflict surfacing as 500 once the concurrency tokens land, and its discrimination is demonstrated by T5.",
+        "The revoke Racing test with the revocation released first: the revoke answers 200 and the rotation answers 400 with body {\"error\":\"invalid_grant\",\"error_description\":\"Refresh token has already been used.\"}.",
+        "The password-change Racing test: the password change answers 204, the rotation released while the password change is held answers 200, and presenting the refresh token that rotation issued afterwards answers 400 with error \"invalid_grant\" (D4: no token survives the password change).",
+        "Existing /connect/token assertions are moved to the RFC 6749 section 5.2 contract (contracts/single-use-token-endpoint.md section 3.1), at these sites from `grep -n` at f525a6f: ExchangeTokenTests.cs:110 (unknown client, 404 -> 401 and body {\"error\":\"invalid_client\"}), :392 and :478 (`message` \"invalid_client\" -> `error` \"invalid_client\"), :422 (`message` \"invalid_request\" -> `error` \"invalid_request\"); RotateTokenTests.cs:83 and :109 (unknown token, 401 -> 400), :183 (rotated token presented again, 401 -> 400); ChangeUserPasswordTests.cs:94 (rotation after a password change, 401 -> 400); RevokeTokenTests.cs:160 and :257 (rotation of a revoked token, 401 -> 400). Each moved site asserts the new status, and every site that now expects 400 for a grant failure also asserts `error` \"invalid_grant\", except ChangeUserPasswordTests.cs:94, where criterion 16 limits the edit to the status (E6; the Racing test in that file asserts `error` \"invalid_grant\" on the same path).",
+        "Test names that state an old status are renamed to the new one: ExchangeToken_WhenClientNotFound_Returns404NotFound (ExchangeTokenTests.cs:91), RotateToken_WhenTokenNotFound_Returns401Unauthorized (RotateTokenTests.cs:64) and RotateToken_WhenPresentingRotatedToken_Returns401Unauthorized (RotateTokenTests.cs:167) (test.md 'Naming': the name must not claim more than the test checks). Evidence: `grep -nE \"WhenClientNotFound_Returns404NotFound|WhenTokenNotFound_Returns401Unauthorized|WhenPresentingRotatedToken_Returns401Unauthorized\" tests/DMAuth.Tests.Integration/Auth/ExchangeTokenTests.cs tests/DMAuth.Tests.Integration/Auth/RotateTokenTests.cs` prints nothing (prints 3 lines at f525a6f).",
+        "A test asserts the invalid_grant body for an ordinary grant failure: POST /connect/token with an unknown code answers 400 with body {\"error\":\"invalid_grant\",\"error_description\":\"Authorization code is invalid.\"} (an assertion added to ExchangeToken_WhenCodeNotFound_Returns400BadRequest, ExchangeTokenTests.cs:114, or a new test).",
+        "A test asserts that an invalid_client body has `error` as its only member: the wrong-Basic-secret test (ExchangeTokenTests.cs:371) or a new one shows the body {\"error\":\"invalid_client\"} with no `error_description` and no `message`, and the `WWW-Authenticate: Basic` header still present.",
+        "A new test: POST /connect/token with grant_type=password answers 400 with body {\"error\":\"unsupported_grant_type\"}.",
+        "ExchangeToken_WithMissingGrantType_Returns400BadRequest (ExchangeTokenTests.cs:24) additionally asserts the body {\"error\":\"invalid_request\"}.",
+        "Red step, recorded per test: run `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~ExchangeTokenTests|FullyQualifiedName~RotateTokenTests|FullyQualifiedName~RevokeTokenTests|FullyQualifiedName~ChangeUserPasswordTests\"` at the task's startRef three consecutive times after the tests are written and report each run's per-test outcome. Expected at f525a6f in all three runs: the four Racing tests other than the rotation-first revoke test fail (both racers commit), the rotation-first revoke test passes, and every site moved or added by this task's criteria fails (old status or `message` body); every other test in the four classes passes. A test edited after this run is shown red again before review (lessons.md, 2026-12-02 consent-flow-hardening).",
+        "ChangeUserPasswordTests.cs keeps its five existing test methods (ChangeUserPasswordTests.cs:24, :41, :58, :74, :98 at f525a6f; `grep -c \"public async Task\" tests/DMAuth.Tests.Integration/Users/ChangeUserPasswordTests.cs` prints 5 there, 6 after this task) with unchanged names and bodies, except the expected status at :94, which becomes 400 because a revoked refresh token is a grant failure under RFC 6749 section 5.2 (E2); D4's 'ChangeUserPasswordTests keep passing' is judged against that one edit.",
+        "The /connect/revoke assertions are unchanged: RevokeTokenTests.cs:191, :221, :283 and :315 at f525a6f (the `message` body of /connect/revoke) are byte-identical after this task (E2: revoke's body shape is not changed).",
+        "Every new test is named MethodName_Scenario_ExpectedResult, lays out Arrange/Act/Assert under `// Arrange`, `// Act`, `// Assert` comment lines, asserts with FluentAssertions only, and passes TestCancellationToken to every async call (dotnet-tests.md 'Naming', 'Structure', 'Assertions'; IntegrationTestBase.cs)."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "DB-001: concurrency tokens on AuthorizationCode.UsedAt and RefreshToken.RevokedAt, with migration",
+      "agent": "sir-database-engineer",
+      "domain": "database",
+      "owns": [
+        "src/DMAuth.Infrastructure/Persistence/Configurations/AuthorizationCodeConfiguration.cs",
+        "src/DMAuth.Infrastructure/Persistence/Configurations/RefreshTokenConfiguration.cs",
+        "src/DMAuth.Infrastructure/Migrations/*_AddSingleUseConcurrencyTokens.cs",
+        "src/DMAuth.Infrastructure/Migrations/*_AddSingleUseConcurrencyTokens.Designer.cs",
+        "src/DMAuth.Infrastructure/Migrations/DmAuthDbContextModelSnapshot.cs"
+      ],
+      "dependsOn": [
+        "T2"
+      ],
+      "acceptance": [
+        "AuthorizationCode.UsedAt is configured `.IsConcurrencyToken()` in AuthorizationCodeConfiguration.cs and RefreshToken.RevokedAt is configured `.IsConcurrencyToken()` in RefreshTokenConfiguration.cs (contracts/single-use-token-endpoint.md section 1; D3 and the audit DB-001 Verify name this mechanism). Evidence: `grep -rnE \"IsRowVersion|IsConcurrencyToken\" src/DMAuth.Infrastructure/Persistence/Configurations` prints exactly two lines, one in each of those two files, each on the chain of the named property (0 lines over src/DMAuth.Infrastructure/Persistence at f525a6f).",
+        "Control: no other column, index, type or key in either configuration changes; the diff of both configuration files against f525a6f adds only the two `.IsConcurrencyToken()` chains.",
+        "A migration named AddSingleUseConcurrencyTokens, generated by `dotnet ef migrations add AddSingleUseConcurrencyTokens --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web` run with environment KeyVault__Enabled=false and a placeholder ConnectionStrings__DmAuth (so the design-time host does not reach Key Vault), exists as `<timestamp>_AddSingleUseConcurrencyTokens.cs` and `.Designer.cs`; its Up and Down bodies contain no statement (measured at spec in a scratch copy: EF Core 10.0.15 generates both empty for this change), so the migration is reversible and changes no schema (database discipline 'Migrations').",
+        "Exactly five non-designer migrations exist: `ls src/DMAuth.Infrastructure/Migrations | grep -v Designer | grep -vc Snapshot` prints 5 (prints 4 at f525a6f).",
+        "The model snapshot records both tokens: `grep -c \"IsConcurrencyToken\" src/DMAuth.Infrastructure/Migrations/DmAuthDbContextModelSnapshot.cs` prints 2 (0 at f525a6f); its only other difference from f525a6f is the ProductVersion annotation the tool writes (measured at spec: \"10.0.7\" to \"10.0.15\").",
+        "Control, not evidence for the migration: `dotnet ef migrations has-pending-model-changes --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web` (same environment) prints \"No changes have been made to the model since the last migration.\" Measured at spec that it prints this with and without the new migration, because a concurrency token changes no relational operation.",
+        "No released migration file (the four at f525a6f) is modified (database discipline: a released migration is never edited).",
+        "`dotnet build src/DM-Auth.sln` reports 0 errors, and `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj` reports 0 failed."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Unit of work: TrySaveChangesAsync and set-based staged revocations committed in one transaction",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Application/Common/Interfaces/IUnitOfWork.cs",
+        "src/DMAuth.Domain/Interfaces/IRefreshTokenRepository.cs",
+        "src/DMAuth.Infrastructure/Persistence/DmAuthDbContext.cs",
+        "src/DMAuth.Infrastructure/Persistence/Repositories/RefreshTokenRepository.cs",
+        "tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+        "tests/DMAuth.Tests.Integration/Persistence/**"
+      ],
+      "dependsOn": [
+        "T3"
+      ],
+      "acceptance": [
+        "src/DMAuth.Application/Common/Interfaces/IUnitOfWork.cs declares `Task SaveChangesAsync(CancellationToken cancellationToken)` and `Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken)` with the semantics of contracts/IUnitOfWork.cs, and src/DMAuth.Domain/Interfaces/IRefreshTokenRepository.cs keeps its f525a6f signatures with the documented semantics of contracts/IRefreshTokenRepository.cs; DmAuthDbContext implements both IUnitOfWork members. Evidence: `dotnet build src/DM-Auth.sln` reports 0 errors.",
+        "On a relational provider each staged revocation is one ExecuteUpdateAsync setting RevokedAt where RevokedAt is null (D4 and the RefreshTokenRepository row's Verify name this mechanism). Evidence: `grep -n \"ExecuteUpdateAsync\" src/DMAuth.Infrastructure/Persistence/Repositories/RefreshTokenRepository.cs` prints at least one line inside the body of RevokeByUserAsync and at least one inside the body of RevokeByTokenFamilyAsync (prints nothing at f525a6f).",
+        "On a relational provider the staged revocations and the tracked changes of one save commit in one transaction opened through `Database.CreateExecutionStrategy()` (production registers EnableRetryOnFailure, DependencyInjection.cs:38-42, whose strategy refuses a bare user-initiated transaction). Evidence: a Persistence test on SQLite whose context is configured with an execution strategy that retries on failure saves a staged RevokeByUserAsync and finds the tokens revoked; discrimination: inject a transaction opened without the execution strategy at its single site in DmAuthDbContext.cs, run the Persistence filter, report the InvalidOperationException ('does not support user-initiated transactions', reproduced at spec with EF Core 10), revert, read the site back.",
+        "Atomicity on a relational provider (D4: inside the password-change unit of work): a SaveChangesAsync that stages RevokeByUserAsync and also adds a refresh token whose TokenHash duplicates an existing one (the unique index on TokenHash, RefreshTokenConfiguration.cs:64-66) throws and leaves every token of that user with RevokedAt null. Preserved (one SaveChanges is atomic at f525a6f), newly tested on SQLite; discrimination: inject running the staged update before and outside the transaction, show the test fail, revert, read back.",
+        "Row-146 race, relational: on SQLite, context B calls RevokeByUserAsync for user U; context A then rotates U's token T (Rotate plus a new token in T's family) and saves; context B then saves; afterwards no refresh token of U has RevokedAt null and B's save completed without an exception. Red at the task's startRef: B's save throws DbUpdateConcurrencyException on T, whose RevokedAt T3 made a concurrency token (at f525a6f, before that token, the tracked revocation instead left the new token live); command and exception in the report.",
+        "Row-146 race, in-memory provider: the same sequence on the EF Core in-memory provider leaves no refresh token of U with RevokedAt null and B's save completes without an exception (on a non-relational provider the staged revocation reads and revokes the live tokens when the unit of work saves). Red at the task's startRef: B's save throws DbUpdateConcurrencyException on T's RevokedAt concurrency token (measured at spec: the in-memory provider enforces it).",
+        "Family race (D4, same treatment for RevokeByTokenFamilyAsync, because reuse detection has the same read-then-write window, RefreshTokenRepository.cs:22-36): on SQLite, context B calls RevokeByTokenFamilyAsync(F); context A rotates F's live token and saves; B saves; afterwards no token of family F has RevokedAt null and B's save completed without an exception. Red at the task's startRef: B's save throws DbUpdateConcurrencyException on the rotated token's RevokedAt concurrency token (at f525a6f it instead left A's new token live).",
+        "TrySaveChangesAsync returns false on SQLite when two contexts load the same AuthorizationCode, both call MarkAsUsed, the first saves and the second calls TrySaveChangesAsync; the refresh token the second context added in that save is absent from the database afterwards.",
+        "TrySaveChangesAsync returns false on the EF Core in-memory provider for the same two-context sequence (the in-memory provider is not atomic, contracts/single-use-token-endpoint.md section 1, so this case asserts only the return value).",
+        "After TrySaveChangesAsync returns false, the same context accepts new work: staging RevokeByTokenFamilyAsync for the code's family and calling SaveChangesAsync succeeds and revokes the refresh token the winning context committed. Evidence: a Persistence test on SQLite.",
+        "All Persistence tests pass: `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~DMAuth.Tests.Integration.Persistence\"` reports 0 failed; the relational tests run on SQLite in-memory through Microsoft.EntityFrameworkCore.Sqlite added to tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj only (no production project gains a package), with a test-local DmAuthDbContext subclass overriding only the two `nvarchar(max)` column types (ClientConfiguration.cs:56, :60) and the five NEWSEQUENTIALID() defaults (measured at spec: EnsureCreated otherwise fails with SQLite Error 1 'near \"max\": syntax error'); no production configuration is changed by this task.",
+        "The password-change path is unchanged in code and its non-racing HTTP tests still pass: src/DMAuth.Application/Features/Users/ChangePassword/ChangeUserPasswordHandler.cs is byte-identical to f525a6f, and `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~ChangeUserPasswordTests&FullyQualifiedName!~Racing&FullyQualifiedName!~RevokesOutstandingRefreshTokens\"` reports 4 passed, 0 failed (these 4 passed at f525a6f within the orchestrator's 47 of 47). The two excluded tests expect the 400 invalid_grant that T5 and T6 deliver and are judged in T6.",
+        "`dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj` reports 0 failed.",
+        "Every new or changed public member in the four production files carries XML documentation with descriptions on their own lines indented two tabs after `///` (csharp-style.md 'XML documentation comments'), and every new async method takes a `CancellationToken cancellationToken` parameter it passes to every awaited call (dotnet.md 'Async and cancellation').",
+        "Every new test is named MethodName_Scenario_ExpectedResult, lays out Arrange/Act/Assert under `// Arrange`, `// Act`, `// Assert` comment lines and asserts with FluentAssertions only (dotnet-tests.md 'Naming', 'Structure', 'Assertions'); every Persistence test class is named after the source type it tests (RefreshTokenRepositoryTests, DmAuthDbContextTests).",
+        "No test this task adds has 'Racing' in its name, so `--filter \"FullyQualifiedName~Racing\"` keeps selecting exactly T2's five. Evidence: `grep -rn \"Racing\" tests/DMAuth.Tests.Integration/Persistence` prints nothing."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Handlers: race losers answer as reuse; revoke tolerates a lost race",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs",
+        "src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs",
+        "src/DMAuth.Application/Features/Auth/RevokeToken/RevokeTokenHandler.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/RotateTokenHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/RevokeTokenHandlerTests.cs"
+      ],
+      "dependsOn": [
+        "T4"
+      ],
+      "acceptance": [
+        "ExchangeTokenHandler commits a successful exchange with TrySaveChangesAsync; when it returns false the handler stages RevokeByTokenFamilyAsync with the code's Id, calls SaveChangesAsync, and returns ResultError.Invalid with Error \"Authorization code has already been used.\" — the result its reuse branch returns (contracts/single-use-token-endpoint.md sections 3.2 and 3.3). Evidence: an ExchangeTokenHandlerTests test with TrySaveChangesAsync substituted to return false asserting ErrorType, Error and the RevokeByTokenFamilyAsync call with the code's Id; discrimination: inject returning the success result when TrySaveChangesAsync is false at its single site, show the test fail, revert, read back.",
+        "RotateTokenHandler commits a successful rotation with TrySaveChangesAsync; when it returns false the handler stages RevokeByTokenFamilyAsync with the presented token's FamilyId, calls SaveChangesAsync, and returns ResultError.Invalid with Error \"Refresh token has already been used.\". Evidence: a RotateTokenHandlerTests test, with discrimination shown as for the exchange.",
+        "RevokeTokenHandler commits the revocation with TrySaveChangesAsync and returns success whether it returns true or false (RFC 7009 section 2.2). Evidence: a RevokeTokenHandlerTests test with TrySaveChangesAsync returning false asserting a successful result.",
+        "Discrimination over HTTP: with T2's tests in the tree, inject `SaveChangesAsync` in place of `TrySaveChangesAsync` at the single save site of RevokeTokenHandler.cs, run `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~RevokeTokenTests&FullyQualifiedName~Racing\"`, report the rotation-first test failing with 500, revert and read the site back.",
+        "The existing success-path assertions that a save happened (ExchangeTokenHandlerTests.cs:288, RotateTokenHandlerTests.cs:198, RevokeTokenHandlerTests.cs:101 and :249 at f525a6f) assert the commit through TrySaveChangesAsync, and each existing `DidNotReceive().SaveChangesAsync` assertion (ExchangeTokenHandlerTests.cs:425, :447, :466; RevokeTokenHandlerTests.cs:59, :87, :130; RotateTokenHandlerTests.cs:314, :335) also asserts TrySaveChangesAsync was not received, so no failure path commits.",
+        "Every failure ExchangeTokenHandler and RotateTokenHandler return is ResultError.Unauthorized with Error \"invalid_client\" (unknown client, inactive client, bad secret) or ResultError.Invalid with the Error text contracts/single-use-token-endpoint.md section 3.2 gives for the condition (RFC 6749 section 5.2, E2). Evidence: `grep -nE \"\\.(NotFound|Forbidden)\\(\" src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs` prints nothing (5 lines at f525a6f: ExchangeTokenHandler.cs:47, :53, :118; RotateTokenHandler.cs:41, :47), and `grep -n \"Unauthorized(\" src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs | grep -v invalid_client` prints nothing (7 lines at f525a6f: ExchangeTokenHandler.cs:99, :124; RotateTokenHandler.cs:65, :76, :82, :87, :97).",
+        "Each condition of the section 3.2 table whose ErrorType or Error text changes from f525a6f has a handler unit test asserting the new ErrorType and exact Error text, updated in place (ErrorType assertions at f525a6f ExchangeTokenHandlerTests.cs:72, :86, :164, :230, :419-420, :441-442, :465 and RotateTokenHandlerTests.cs:59, :73, :86, :106, :121, :136, :311-312, :332-333; the bare \"invalid_grant\" texts at ExchangeTokenHandler.cs:71 and :76 are covered by the tests at ExchangeTokenHandlerTests.cs:90 and :103 gaining an Error assertion), and each of those is shown failing at the task's startRef; the conditions whose result is unchanged (redirect_uri mismatch, expired code, verifier mismatch, bad client secret) keep their passing tests (red step: one `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --filter \"FullyQualifiedName~ExchangeTokenHandlerTests|FullyQualifiedName~RotateTokenHandlerTests\"` run with its per-test failures in the report).",
+        "Handler unit test names state the new result: `grep -cE \"Returns(NotFound|Forbidden|Unauthorized)\\(\\)\" tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenHandlerTests.cs tests/DMAuth.Tests.Unit/Application/Auth/RotateTokenHandlerTests.cs` prints 0 for each file (5 and 6 at f525a6f) (test.md 'Naming').",
+        "The existing reuse tests keep their side effect: Handle_WhenCodeAlreadyUsed_RevokesTokenFamily... (ExchangeTokenHandlerTests.cs:148) and Handle_WhenTokenAlreadyRevoked_RevokesTokenFamily... (RotateTokenHandlerTests.cs:90) still assert RevokeByTokenFamilyAsync was received once with the code's Id or the token's FamilyId, and now assert ResultError.Invalid.",
+        "`dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj` reports 0 failed.",
+        "Every new or changed test is named MethodName_Scenario_ExpectedResult, lays out Arrange/Act/Assert under `// Arrange`, `// Act`, `// Assert` comment lines, asserts with FluentAssertions only, and matches unconcerned arguments with Arg.Any<T>() (dotnet-tests.md 'Naming', 'Structure', 'Assertions', 'Substitutes')."
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "Token endpoint answers RFC 6749 section 5.2 error responses",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Auth/AuthController.cs",
+        "src/DMAuth.Web/Auth/TokenEndpoint/**"
+      ],
+      "dependsOn": [
+        "T5"
+      ],
+      "acceptance": [
+        "POST /connect/token maps every failure it produces to the status and body of contracts/single-use-token-endpoint.md section 3.1: reader Invalid -> 400 {\"error\":\"invalid_request\"}; reader or handler Unauthorized -> 401 {\"error\":\"invalid_client\"} with the existing WWW-Authenticate: Basic rule; missing or empty grant_type -> 400 {\"error\":\"invalid_request\"}; any other grant_type than authorization_code or refresh_token -> 400 {\"error\":\"unsupported_grant_type\"}; handler Invalid -> 400 {\"error\":\"invalid_grant\",\"error_description\":<Error>}. Evidence: `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~ExchangeTokenTests|FullyQualifiedName~RotateTokenTests|FullyQualifiedName~RevokeTokenTests|FullyQualifiedName~ChangeUserPasswordTests\"` reports 0 failed.",
+        "Red at the task's startRef: the same filtered command, run once before any change, reports failures that include the unsupported_grant_type test, the missing-grant_type body assertion, the unknown-client test (ExchangeTokenTests.cs:91, 401 expected), the invalid_client-only-member test and the invalid_grant body test (at T6's startRef the handlers already return section 3.2's results, so these fail on the body shape or the status mapping); the run's per-test outcomes are in the report.",
+        "All five race tests pass deterministically: `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~Racing\"` run three consecutive times reports 5 passed, 0 failed in each run; all three outputs are in the report.",
+        "Discrimination: inject a body that carries `message` instead of `error` at the single invalid_grant mapping site, run `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~ExchangeTokenTests\"`, report the failing tests, revert and read the site back; one injection live at a time.",
+        "Other endpoints keep their bodies: src/DMAuth.Web/Common/ApiControllerBase.cs is byte-identical to f525a6f, the /connect/revoke action still maps failures through `MapClientAuthenticationError` (or an equivalent producing the f525a6f `message` bodies), and `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter \"FullyQualifiedName~RevokeTokenTests\"` reports 0 failed, including the `message` assertions at RevokeTokenTests.cs:191, :221, :283 and :315.",
+        "Validation and domain-rule failures at /connect/token are not remapped (contracts section 3.1, 'Not covered'): src/DMAuth.Web/Common/Middleware/ExceptionHandlingMiddleware.cs is byte-identical to f525a6f, and ExchangeToken_WithInvalidClientIdPrefix_Returns400BadRequest and RotateToken_WithMissingClientId_Returns400BadRequest (validator failures) still pass in the filtered run above.",
+        "Every token-endpoint error response keeps `Cache-Control: no-store`: ExchangeToken_WhenCodeNotFound_ReturnsNoStoreCacheHeaders and ExchangeToken_WithEmptyForm_Returns400WithNoStoreCacheHeaders pass in the filtered run above, and RotateToken_WhenTokenNotFound_ReturnsNoStoreCacheHeaders passes with its expected status 400.",
+        "No production file outside this task's ownership set changes, and src/DMAuth.Client/src makes no call to /connect/token (`grep -rn \"connect/token\" src/DMAuth.Client/src` prints nothing, as at f525a6f), so no first-party client parses the old body.",
+        "`dotnet build src/DM-Auth.sln` reports 0 errors and `dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj` reports 0 failed.",
+        "Every new or changed member carries XML documentation with descriptions on their own lines indented two tabs after `///`; any new type sits in its own file named after it (csharp-style.md 'XML documentation comments', 'File organization'); the action stays `Task<IActionResult>` and passes its CancellationToken to every awaited call (dotnet.md 'Async and cancellation')."
+      ]
+    }
+  ]
+}

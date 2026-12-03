@@ -1,0 +1,189 @@
+{
+  "session": "20261203-1803-token-single-use",
+  "updatedAt": "2026-12-03T22:18:17Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261203-1803-token-single-use",
+  "branch": "fix/token-single-use",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "at f525a6f in the worktree: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj",
+      "runnable": true,
+      "probe": "at f525a6f in the worktree: Passed! - Failed: 0, Passed: 274, Skipped: 0, Total: 274"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+      "runnable": true,
+      "probe": "at f525a6f in the worktree, two full runs: Failed: 2, Passed: 156, Total: 158, then Failed: 3, Passed: 155, Total: 158 (RevokeTokenTests.RevokeToken_WithActiveToken_Returns200Ok, ChangeUserPasswordTests.ChangePassword_WithValidCredentials_RevokesOutstandingRefreshTokens, JwksTests.Jwks_KeyId_MatchesKidHeaderInIssuedAccessTokens), the known flake; filtered to ChangeUserPasswordTests|RevokeTokenTests|ExchangeTokenTests|RotateTokenTests: Passed! - Failed: 0, Passed: 47, Total: 47"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 1, "model": "opus", "startRef": "f525a6f13cb365f8c33170931482826a3316bd61", "commit": "8885a6256061367664bb5daf7150fd4d5ab9b1b0" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "8885a6256061367664bb5daf7150fd4d5ab9b1b0", "commit": "207a4502494a630562d1816aba0b56252c5c8fad" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "207a4502494a630562d1816aba0b56252c5c8fad", "commit": "3dcfab5aefe10df6fe167405e9c18b7333eb50ba" },
+    { "id": "T4", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "3dcfab5aefe10df6fe167405e9c18b7333eb50ba", "commit": "f1d9d4492c45081c45fec6f0f43cc9989fb6bee2" },
+    { "id": "T5", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "f1d9d4492c45081c45fec6f0f43cc9989fb6bee2", "commit": "70fab17bbdcd280170a1824e2a46823ae99b55f5" },
+    { "id": "T6", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "70fab17bbdcd280170a1824e2a46823ae99b55f5", "commit": "4a2eea99f358c651e02182350893a8cfe6efd3b0" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How wide should this unit be?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "3 rows: .sir/backlog.md :9 (DB-001 atomic single use), :146 (set-based RevokeByUserAsync), :8 (DA-008 PKCE format).",
+      "options": [
+        {
+          "summary": "3 rows: :9, :146, :8",
+          "rationale": "DB-001 and :146 are the race fixes the previous session deferred together; DA-008 hardens the same token leg's PKCE input.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md", ".sir/sessions/20261202-1809-token-client-auth/discussion.md"] }
+        },
+        {
+          "summary": "2 rows: :9 and :146",
+          "rationale": "The concurrency fixes only, leaving PKCE format for later.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "4 rows: + :145",
+          "rationale": "Adds password-change code revocation and a security stamp, widening into the user model.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "question": "Discussion D3 says the losing request of a race answers 400 invalid_grant 'as a reused code does today', but at f525a6f a reused code or refresh token answers 401 {\"message\":\"... has already been used.\"}. What does the loser answer?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Defer to best practices / expected OAuth practices. Follow-up at the same gate: full RFC 6749 section 5.2 at /connect/token: every grant failure (reuse, race loss, unknown/mismatched/expired code or token, inactive user) answers 400 {\"error\":\"invalid_grant\",\"error_description\":...}; invalid_client stays 401 with body {\"error\":\"invalid_client\"}; reuse and race loss still revoke the family; adds a Web-layer task and updates existing token tests; /connect/revoke's body shape is carried to the backlog.",
+      "options": [
+        {
+          "summary": "Exactly what a reuse answers today: 401, same message, family revoked",
+          "rationale": "Matches D3's 'as a reused code does today', leaves the existing reuse tests alone, and follows RFC 6749 section 4.1.2's SHOULD-revoke on code reuse.",
+          "evidence": { "kind": "external", "sources": ["https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2", "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs", "src/DMAuth.Web/Common/ApiControllerBase.cs"] }
+        },
+        {
+          "summary": "Move reuse and the loser to 400 {\"error\":\"invalid_grant\"}",
+          "rationale": "RFC 6749 section 5.2 makes invalid_grant a 400; widens scope to the existing reuse assertions, the body shape, and the other Unauthorized(\"invalid_grant\") paths.",
+          "evidence": { "kind": "external", "sources": ["https://www.rfc-editor.org/rfc/rfc6749#section-5.2"] }
+        },
+        {
+          "summary": "Loser answers 400 invalid_grant while reuse stays 401",
+          "rationale": "D3 read literally, but the same condition would get two different answers.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "question": "D4 asks for RevokeByUserAsync as ExecuteUpdateAsync, inside the password-change unit of work, with ChangeUserPasswordTests still passing; ExecuteUpdateAsync and BeginTransaction both throw on the in-memory provider those tests run on, and production's retrying execution strategy refuses a bare transaction. How is the revocation made set-based?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "Staged in unit of work: revocations staged and applied at save, ExecuteUpdateAsync in one transaction through the execution strategy on relational providers, load-and-revoke on in-memory; SQL path tested on SQLite.",
+      "options": [
+        {
+          "summary": "Stage revocations; the unit of work applies them at save: ExecuteUpdateAsync in one transaction through the execution strategy on relational providers, load-and-revoke on in-memory; SQL path tested on SQLite",
+          "rationale": "Satisfies D4 and the row's Verify grep, handler unchanged, and closes the rotation race whichever commits first; costs a provider branch in production code, one test-only package, and departs from dotnet-tests.md's in-memory persistence rule for these tests.",
+          "evidence": { "kind": "external", "sources": ["https://learn.microsoft.com/ef/core/saving/execute-insert-update-delete", "https://learn.microsoft.com/ef/core/miscellaneous/connection-resiliency", "src/DMAuth.Infrastructure/DependencyInjection.cs"] }
+        },
+        {
+          "summary": "Concurrency token only; revocations stay tracked loads",
+          "rationale": "Smallest change, fully testable in-memory, one code path; a racing rotation makes the password change fail (needs 409 or retry) instead of missing the token; contradicts D4's ExecuteUpdateAsync and the row's Verify.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Infrastructure/Persistence/Repositories/RefreshTokenRepository.cs"] }
+        },
+        {
+          "summary": "Move the whole integration host to SQLite and call ExecuteUpdateAsync unconditionally",
+          "rationale": "One code path, but all 158 integration tests change provider, the model needs SQLite overrides, and the known flake is in play.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs"] }
+        }
+      ]
+    },
+    {
+      "id": "E4",
+      "taskId": "T4",
+      "question": "T4's three race criteria (row-146 relational, row-146 in-memory, family race) say they are red at T4's startRef because the tracked revocation leaves the new token live; at T4's startRef T3's token on RevokedAt is in place, so the losing save throws DbUpdateConcurrencyException instead. Separately, T2 and T5 count exactly 5 tests under the filter FullyQualifiedName~Racing, which a T4 Persistence test named with 'Racing' would break. Reword?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Reword the three red-step causes to the startRef mechanism and add a name guard: no test T4 adds has 'Racing' in its name.",
+      "options": [
+        {
+          "summary": "Reword the three red-step parentheticals to the startRef mechanism (the second save throws DbUpdateConcurrencyException at T3's commit; at f525a6f it left the token live), and add to T4 that no test it adds has 'Racing' in its name",
+          "rationale": "Keeps the red steps, makes each criterion's stated cause true at the ref it is measured at, and protects the exact count two later criteria rely on.",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261203-1803-token-single-use/manifest.json", ".sir/sessions/20261203-1803-token-single-use/contracts/single-use-token-endpoint.md"] }
+        },
+        {
+          "summary": "Drop the mechanism from the three parentheticals, keeping only 'red at the task's startRef', and add the Racing-name guard",
+          "rationale": "Shorter, but the reviewer loses the stated cause it would check the red output against.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E5",
+      "taskId": "T1",
+      "question": "T1 criterion 4 replaces CodeChallengePolicy's 'between 43 and 128 characters' message, and criterion 12 requires the full unit suite at 0 failed; tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs:36 and :45 (outside T1's owns) pin that old message, so the suite reports Failed: 2 of 291. How is it resolved?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Add tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs to T1's owns; re-dispatch T1 to change the two pins (recommended option).",
+      "options": [
+        {
+          "summary": "Add tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs to T1's owns; re-dispatch T1 to change the two pins to '*exactly 43 characters*'",
+          "rationale": "The two lines are the only remaining pins of the old message outside T1's files; the 42- and 129-character inputs stay rejected, so the tests keep their meaning and criterion 12 holds as written.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs"] }
+        },
+        {
+          "summary": "Amend T1 criterion 12 to except the two CodeChallengeTests failures and fix them in a later task's ownership",
+          "rationale": "Keeps T1's owns as signed, but leaves the unit suite red across the T1 commit and moves an unrelated edit into another task.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E6",
+      "taskId": "T2",
+      "question": "T2 criterion 9 requires ChangeUserPasswordTests.cs:94 (now 400 for a grant failure) to also assert error \"invalid_grant\"; criterion 16 allows exactly one edit in that file's existing methods, the status at :94. Which governs at :94?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Criterion 16 governs at :94; amend criterion 9 to except :94 from its body clause (recommended option).",
+      "options": [
+        {
+          "summary": "Criterion 16 governs at :94; :94 is excepted from criterion 9's body clause (current state)",
+          "rationale": "Criterion 16 is the narrower rule written for this file so D4 is judged against one edit; the new Racing test at :122 already asserts invalid_grant on the same path.",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261203-1803-token-single-use/manifest.json", "tests/DMAuth.Tests.Integration/Users/ChangeUserPasswordTests.cs"] }
+        },
+        {
+          "summary": "Amend criterion 16 to allow a two-line error \"invalid_grant\" assertion after :94, add it, and re-red the test",
+          "rationale": "Meets criterion 9 at every site, at the cost of a second edit in a test D4 judges by its one edit; costs a revision round.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Amend neither; carry criterion 9 to Gate 3 as not met at one site",
+          "rationale": "Leaves both criteria as signed and records the gap as a known deviation.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E5",
+      "artifact": "manifest.json",
+      "before": "T1 owns 6 paths (CodeChallengePolicy.cs, CodeVerifierPolicy.cs, ExchangeTokenValidator.cs and their three unit test files).",
+      "after": "T1 owns 7 paths: the same 6 plus tests/DMAuth.Tests.Unit/Domain/ValueObjects/CodeChallengeTests.cs.",
+      "inFlight": []
+    },
+    {
+      "id": "A2",
+      "escalation": "E6",
+      "artifact": "manifest.json",
+      "before": "T2 criterion 9: every site that now expects 400 for a grant failure also asserts `error` \"invalid_grant\".",
+      "after": "T2 criterion 9: the same, except ChangeUserPasswordTests.cs:94, where criterion 16 limits the edit to the status (E6).",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 6, "escalationsRaised": 6, "reviewRounds": 1 }
+}
