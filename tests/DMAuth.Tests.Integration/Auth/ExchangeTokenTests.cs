@@ -388,6 +388,50 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 	}
 
 	[Fact]
+	public async Task ExchangeToken_WithShortCodeVerifier_Returns400InvalidRequestWithDescription()
+	{
+		// Arrange
+		var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		var formData = BuildShortCodeVerifierForm();
+
+		// Act
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+			["error_description"] = "Code verifier must be between 43 and 128 characters.",
+		});
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WithShortCodeVerifier_Returns400WithNoStoreCacheHeader()
+	{
+		// Arrange
+		var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		var formData = BuildShortCodeVerifierForm();
+
+		// Act
+		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		response.Headers.CacheControl.Should().NotBeNull();
+		response.Headers.CacheControl!.NoStore.Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task ExchangeToken_WhenConfidentialClientSendsBasicCredentials_Returns200WithAccessToken()
 	{
 		// Arrange
@@ -634,6 +678,16 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 				member =>
 					member.Value.ToString());
 	}
+
+	private static FormUrlEncodedContent BuildShortCodeVerifierForm() =>
+		new(
+		[
+			new("grant_type", "authorization_code"),
+			new("code", "some_code"),
+			new("client_id", "dmauth_some_client"),
+			new("redirect_uri", TestRedirectUri),
+			new("code_verifier", new string('v', 42)),
+		]);
 
 	private static List<KeyValuePair<string, string>> BuildCodeExchangeFields(string code) =>
 		[

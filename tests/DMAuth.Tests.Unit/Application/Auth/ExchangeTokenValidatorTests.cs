@@ -43,6 +43,40 @@ public class ExchangeTokenValidatorTests
 		result.Errors.Should().BeEmpty();
 	}
 
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	public void Validate_WithNullOrEmptyClientId_ReturnsSingleNotEmptyError(string? clientId)
+	{
+		// Arrange
+		var command = ValidCommand() with { ClientId = clientId! };
+
+		// Act
+		var act = () =>
+			_validator.Validate(command);
+
+		// Assert
+		var result = act.Should().NotThrow().Subject;
+		var error = result.Errors.Should().ContainSingle().Subject;
+		error.PropertyName.Should().Be(nameof(ExchangeTokenCommand.ClientId));
+		error.ErrorCode.Should().Be("NotEmptyValidator");
+	}
+
+	[Fact]
+	public void Validate_WithClientIdLackingPrefix_ReturnsSinglePrefixError()
+	{
+		// Arrange
+		var command = ValidCommand() with { ClientId = "other_client" };
+
+		// Act
+		var result = _validator.Validate(command);
+
+		// Assert
+		var error = result.Errors.Should().ContainSingle().Subject;
+		error.PropertyName.Should().Be(nameof(ExchangeTokenCommand.ClientId));
+		error.ErrorMessage.Should().Be("client_id must begin with 'dmauth_'.");
+	}
+
 	private static ExchangeTokenCommand ValidCommand() =>
 		new(
 			"authorization_code",

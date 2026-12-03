@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace DMAuth.Tests.Integration.Clients;
 
@@ -91,12 +92,14 @@ public class RegisterClientTests(IntegrationTestFactory factory)
 	[Fact]
 	public async Task Register_WithMissingClientName_Returns400BadRequest()
 	{
+		// Arrange
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
 			$"regnoname-{suffix}@example.com",
 			$"regnoname-{suffix}",
 			cancellationToken: TestCancellationToken);
 
+		// Act
 		var response = await httpClient.PostAsJsonAsync(
 			"/api/clients",
 			new
@@ -108,7 +111,18 @@ public class RegisterClientTests(IntegrationTestFactory factory)
 			},
 			TestCancellationToken);
 
+		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		body.GetProperty("message").GetString().Should().Be("One or more validation errors occurred.");
+		body.GetProperty("errors")
+			.GetProperty("ClientName")
+			.EnumerateArray()
+			.Select(message =>
+				message.GetString())
+			.Should()
+			.Equal("'Client Name' must not be empty.");
+		body.TryGetProperty("error", out _).Should().BeFalse();
 	}
 
 	[Fact]

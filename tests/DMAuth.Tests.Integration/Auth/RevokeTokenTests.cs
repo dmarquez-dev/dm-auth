@@ -25,6 +25,7 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 	[Fact]
 	public async Task RevokeToken_WithMissingToken_Returns400BadRequest()
 	{
+		// Arrange
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
 			$"rvnone-{suffix}@example.com",
@@ -33,9 +34,74 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		var formData = new FormUrlEncodedContent([]);
 
+		// Act
 		var response = await httpClient.PostAsync("/connect/revoke", formData, TestCancellationToken);
 
+		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+			["error_description"] = "'Client Id' must not be empty. 'Token' must not be empty.",
+		});
+	}
+
+	[Fact]
+	public async Task RevokeToken_WithEmptyClientId_Returns400InvalidRequestWithDescription()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvemptycid-{suffix}@example.com",
+			$"rvemptycid-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", "abc"),
+				new("client_id", string.Empty),
+			]);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+			["error_description"] = "'Client Id' must not be empty.",
+		});
+	}
+
+	[Fact]
+	public async Task RevokeToken_WhenBasicHeaderIsMalformed_Returns401WithBasicChallenge()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rvbasicmal-{suffix}@example.com",
+			$"rvbasicmal-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		// Act
+		var response = await RevokeAsync(
+			httpClient,
+			[
+				new("token", "abc"),
+			],
+			"Basic !!!not-base64");
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
+		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
+			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
 	}
 
 	[Fact]
@@ -189,8 +255,12 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
+		response.Headers.WwwAuthenticate.Should().BeEmpty();
 	}
 
 	[Fact]
@@ -219,8 +289,11 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
 		response.Headers.WwwAuthenticate.Should().Contain(challenge =>
 			string.Equals(challenge.Scheme, "Basic", StringComparison.OrdinalIgnoreCase));
 	}
@@ -283,8 +356,11 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_client");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_client",
+		});
 	}
 
 	[Fact]
@@ -315,8 +391,11 @@ public class RevokeTokenTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-		json.GetProperty("message").GetString().Should().Be("invalid_request");
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+		});
 	}
 
 	[Fact]
