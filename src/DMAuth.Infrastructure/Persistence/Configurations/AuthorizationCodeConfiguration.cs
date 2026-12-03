@@ -71,6 +71,10 @@ public class AuthorizationCodeConfiguration
 			.HasMaxLength(256);
 
 		builder.Property(authCode =>
+			authCode.UsedAt)
+			.IsConcurrencyToken();
+
+		builder.Property(authCode =>
 			authCode.CreatedAt)
 			.IsRequired();
 
