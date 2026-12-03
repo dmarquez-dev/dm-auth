@@ -16,21 +16,35 @@ public interface IRefreshTokenRepository
 		CancellationToken cancellationToken);
 
 	/// <summary>
-	///		Revokes all non-revoked tokens belonging to the given family.
+	///		Stages the revocation of every non-revoked token in the given family.
+	///		Nothing is read or written by this call; the revocation is applied when the unit of
+	///		work saves, as one set-based update of every row whose FamilyId matches and whose
+	///		RevokedAt is null at that moment, so a token another request inserted into the family
+	///		before the save is revoked too. The update performs no concurrency token check and
+	///		never causes a concurrency conflict.
 	/// </summary>
+	/// <param name="familyId">
+	///		The identifier of the token family to revoke.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
 	public Task RevokeByTokenFamilyAsync(
 		Guid familyId,
 		CancellationToken cancellationToken);
 
 	/// <summary>
-	///		Revokes all non-revoked tokens belonging to the given user.
-	///		The revocation persists when the unit of work saves its changes.
+	///		Stages the revocation of every non-revoked token belonging to the given user.
+	///		Nothing is read or written by this call; the revocation is applied when the unit of
+	///		work saves, as one set-based update of every row whose UserId matches and whose
+	///		RevokedAt is null at that moment, in the same transaction as the rest of that save.
+	///		The update performs no concurrency token check and never causes a concurrency conflict.
 	/// </summary>
 	/// <param name="userId">
 	///		The identifier of the user whose refresh tokens are revoked.
 	/// </param>
 	/// <param name="cancellationToken">
-	///		The token that cancels the query.
+	///		A token to cancel the operation.
 	/// </param>
 	public Task RevokeByUserAsync(
 		Guid userId,

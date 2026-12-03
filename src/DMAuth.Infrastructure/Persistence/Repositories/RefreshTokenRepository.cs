@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DMAuth.Domain.Entities.RefreshToken;
 using DMAuth.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -19,36 +20,64 @@ public sealed class RefreshTokenRepository(DmAuthDbContext dbContext)
 			cancellationToken);
 
 	/// <inheritdoc />
-	public async Task RevokeByTokenFamilyAsync(
+	public Task RevokeByTokenFamilyAsync(
 		Guid familyId,
 		CancellationToken cancellationToken)
 	{
-		var tokens = await DbContext.RefreshTokens
-			.Where(token =>
-				token.FamilyId == familyId
-				&& token.RevokedAt == null)
-			.ToListAsync(cancellationToken);
+		cancellationToken.ThrowIfCancellationRequested();
 
-		foreach (var token in tokens)
-		{
-			token.Revoke();
-		}
+		Expression<Func<RefreshToken, bool>> liveTokensOfFamily = token =>
+			token.FamilyId == familyId
+			&& token.RevokedAt == null;
+
+		DbContext.StageRefreshTokenRevocation(
+			liveTokensOfFamily,
+			async saveCancellationToken =>
+			{
+				DateTimeOffset? revokedAt = DateTimeOffset.UtcNow;
+
+				await DbContext.RefreshTokens
+					.Where(liveTokensOfFamily)
+					.ExecuteUpdateAsync(
+						setters =>
+							setters.SetProperty(
+								token =>
+									token.RevokedAt,
+								revokedAt),
+						saveCancellationToken);
+			});
+
+		return Task.CompletedTask;
 	}
 
 	/// <inheritdoc />
-	public async Task RevokeByUserAsync(
+	public Task RevokeByUserAsync(
 		Guid userId,
 		CancellationToken cancellationToken)
 	{
-		var tokens = await DbContext.RefreshTokens
-			.Where(token =>
-				token.UserId == userId
-				&& token.RevokedAt == null)
-			.ToListAsync(cancellationToken);
+		cancellationToken.ThrowIfCancellationRequested();
 
-		foreach (var token in tokens)
-		{
-			token.Revoke();
-		}
+		Expression<Func<RefreshToken, bool>> liveTokensOfUser = token =>
+			token.UserId == userId
+			&& token.RevokedAt == null;
+
+		DbContext.StageRefreshTokenRevocation(
+			liveTokensOfUser,
+			async saveCancellationToken =>
+			{
+				DateTimeOffset? revokedAt = DateTimeOffset.UtcNow;
+
+				await DbContext.RefreshTokens
+					.Where(liveTokensOfUser)
+					.ExecuteUpdateAsync(
+						setters =>
+							setters.SetProperty(
+								token =>
+									token.RevokedAt,
+								revokedAt),
+						saveCancellationToken);
+			});
+
+		return Task.CompletedTask;
 	}
 }
