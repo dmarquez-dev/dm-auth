@@ -11,6 +11,7 @@ using DMAuth.Application.Features.Auth.RotateToken;
 using DMAuth.Application.Features.Auth.RevokeToken;
 using DMAuth.Web.Auth.ClientAuthentication;
 using DMAuth.Web.Auth.Requests;
+using DMAuth.Web.Auth.TokenEndpoint;
 using DMAuth.Web.Common;
 using DMAuth.Web.Common.CurrentUser;
 using DMAuth.Web.Common.Settings;
@@ -56,6 +57,16 @@ public sealed class AuthController(
 
 	private const string BasicChallenge =
 		"Basic realm=\"DMAuth\", charset=\"UTF-8\"";
+
+	/// <summary>
+	///		The <c>grant_type</c> value that exchanges an authorization code for tokens.
+	/// </summary>
+	private const string AuthorizationCodeGrantType = "authorization_code";
+
+	/// <summary>
+	///		The <c>grant_type</c> value that rotates a refresh token.
+	/// </summary>
+	private const string RefreshTokenGrantType = "refresh_token";
 
 	private readonly string _clientBaseUrl = clientSettings.BaseUrl.TrimEnd('/');
 
@@ -296,6 +307,10 @@ public sealed class AuthController(
 	///		Every response it returns carries no-store, so no cache keeps a token.
 	///		The client authenticates with client_secret_basic, client_secret_post, or none (a public
 	///		client), resolved by <see cref="ClientCredentialReader"/> before any command is dispatched.
+	///		Checks run in the order credentials, then <c>grant_type</c>, then the handler, and every
+	///		failure they produce is answered with an RFC 6749 section 5.2 <see cref="TokenErrorResponse"/>.
+	///		Validation and domain-rule failures raised by the pipeline keep the exception middleware's
+	///		response.
 	/// </summary>
 	/// <param name="request">
 	///		The token request form fields.
@@ -307,9 +322,8 @@ public sealed class AuthController(
 	[Consumes("application/x-www-form-urlencoded")]
 	[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 	[ProducesResponseType(StatusCodes.Status200OK)]
-	[ProducesResponseType(StatusCodes.Status400BadRequest)]
-	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
-	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status401Unauthorized)]
 	public async Task<IActionResult> TokenAsync(
 		[FromForm] ExchangeTokenRequest request,
 		CancellationToken cancellationToken)
@@ -318,12 +332,17 @@ public sealed class AuthController(
 
 		if (!credentialsResult.IsSuccess)
 		{
-			return MapClientAuthenticationError(credentialsResult, usedBasicHeader: true);
+			return MapTokenCredentialsError(credentialsResult);
 		}
 
 		var credentials = credentialsResult.Value;
 
-		if (request.GrantType == "refresh_token")
+		if (string.IsNullOrEmpty(request.GrantType))
+		{
+			return BadRequest(TokenErrorResponse.InvalidRequest);
+		}
+
+		if (request.GrantType == RefreshTokenGrantType)
 		{
 			var command = new RotateTokenCommand(
 				credentials.ClientId,
@@ -334,10 +353,15 @@ public sealed class AuthController(
 
 			if (!result.IsSuccess)
 			{
-				return MapClientAuthenticationError(result, credentials.UsedBasicHeader);
+				return MapTokenGrantError(result, credentials.UsedBasicHeader);
 			}
 
 			return Ok(result.Value);
+		}
+
+		if (request.GrantType != AuthorizationCodeGrantType)
+		{
+			return BadRequest(TokenErrorResponse.UnsupportedGrantType);
 		}
 
 		var codeCommand = new ExchangeTokenCommand(
@@ -352,7 +376,7 @@ public sealed class AuthController(
 
 		if (!codeResult.IsSuccess)
 		{
-			return MapClientAuthenticationError(codeResult, credentials.UsedBasicHeader);
+			return MapTokenGrantError(codeResult, credentials.UsedBasicHeader);
 		}
 
 		return Ok(codeResult.Value);
@@ -454,6 +478,79 @@ public sealed class AuthController(
 		}
 
 		return MapError(result);
+	}
+
+	/// <summary>
+	///		Maps a failed credential read at the token endpoint to its RFC 6749 section 5.2 response:
+	///		malformed credentials are 400 <c>invalid_request</c>, and an undecodable Basic header is
+	///		401 <c>invalid_client</c> with the Basic challenge.
+	/// </summary>
+	/// <param name="result">
+	///		The failed result returned by <see cref="ClientCredentialReader.ReadAsync"/>.
+	/// </param>
+	/// <returns>
+	///		The 400 or 401 response carrying a <see cref="TokenErrorResponse"/>.
+	/// </returns>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when the result carries a category the reader never returns, which is a defect.
+	/// </exception>
+	private IActionResult MapTokenCredentialsError(Result result) =>
+		result.ErrorType switch
+		{
+			ResultError.Invalid => BadRequest(TokenErrorResponse.InvalidRequest),
+			ResultError.Unauthorized => InvalidClient(usedBasicHeader: true),
+			_ => throw new InvalidOperationException(
+				$"The client credential reader returned the unexpected error category {result.ErrorType}.")
+		};
+
+	/// <summary>
+	///		Maps a failed token handler result to its RFC 6749 section 5.2 response:
+	///		a client failure is 401 <c>invalid_client</c>, and a grant failure is 400
+	///		<c>invalid_grant</c> carrying the handler's text as <c>error_description</c>.
+	/// </summary>
+	/// <param name="result">
+	///		The failed result returned by the exchange or rotation handler.
+	/// </param>
+	/// <param name="usedBasicHeader">
+	///		Whether the request authenticated through the <c>Authorization</c> header, which adds the
+	///		Basic challenge to a 401.
+	/// </param>
+	/// <returns>
+	///		The 400 or 401 response carrying a <see cref="TokenErrorResponse"/>.
+	/// </returns>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when the result carries a category the token handlers never return, which is a defect.
+	/// </exception>
+	private IActionResult MapTokenGrantError(
+		Result result,
+		bool usedBasicHeader) =>
+		result.ErrorType switch
+		{
+			ResultError.Invalid => BadRequest(TokenErrorResponse.InvalidGrant(result.Error)),
+			ResultError.Unauthorized => InvalidClient(usedBasicHeader),
+			_ => throw new InvalidOperationException(
+				$"A token handler returned the unexpected error category {result.ErrorType}.")
+		};
+
+	/// <summary>
+	///		Answers 401 <c>invalid_client</c>, adding a <c>WWW-Authenticate</c> challenge with the
+	///		<c>Basic</c> scheme when the request authenticated through the <c>Authorization</c> header
+	///		(RFC 6749 section 5.2).
+	/// </summary>
+	/// <param name="usedBasicHeader">
+	///		Whether the request authenticated through the <c>Authorization</c> header.
+	/// </param>
+	/// <returns>
+	///		The 401 response carrying the <c>invalid_client</c> <see cref="TokenErrorResponse"/>.
+	/// </returns>
+	private IActionResult InvalidClient(bool usedBasicHeader)
+	{
+		if (usedBasicHeader)
+		{
+			Response.Headers.WWWAuthenticate = BasicChallenge;
+		}
+
+		return Unauthorized(TokenErrorResponse.InvalidClient);
 	}
 
 	private string BuildConsentUrl(AuthorizeResponse validated)
