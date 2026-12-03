@@ -25,6 +25,7 @@ public sealed class GetAuthorizationDetailsValidator
 
 		RuleFor(query =>
 			query.OAuthClientId)
+			.Cascade(CascadeMode.Stop)
 			.NotEmpty()
 			.Must(id => id.StartsWith(prefix, StringComparison.Ordinal))
 			.WithMessage($"client_id must begin with '{prefix}'.");

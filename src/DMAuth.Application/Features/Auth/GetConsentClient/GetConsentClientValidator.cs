@@ -21,6 +21,7 @@ public sealed class GetConsentClientValidator
 
 		RuleFor(query =>
 			query.OAuthClientId)
+			.Cascade(CascadeMode.Stop)
 			.NotEmpty()
 			.Must(clientId =>
 				clientId.StartsWith(prefix, StringComparison.Ordinal))

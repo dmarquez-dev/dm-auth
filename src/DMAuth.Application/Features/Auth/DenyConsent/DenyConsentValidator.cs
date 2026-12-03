@@ -21,6 +21,7 @@ public sealed class DenyConsentValidator
 
 		RuleFor(command =>
 			command.OAuthClientId)
+			.Cascade(CascadeMode.Stop)
 			.NotEmpty()
 			.Must(id => id.StartsWith(prefix, StringComparison.Ordinal))
 			.WithMessage($"client_id must begin with '{prefix}'.");

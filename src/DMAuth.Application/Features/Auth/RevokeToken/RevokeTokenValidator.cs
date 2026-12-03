@@ -21,6 +21,7 @@ public sealed class RevokeTokenValidator
 
 		RuleFor(command =>
 			command.ClientId)
+			.Cascade(CascadeMode.Stop)
 			.NotEmpty()
 			.Must(clientId =>
 				clientId.StartsWith(prefix, StringComparison.Ordinal))
