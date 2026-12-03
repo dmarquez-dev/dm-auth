@@ -109,6 +109,32 @@ public class GetConsentClientTests(IntegrationTestFactory factory)
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 	}
 
+	[Fact]
+	public async Task GetConsentClient_WhenClientIdHasWrongPrefix_Returns400WithValidationErrors()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await CreateAuthenticatedClientAsync("ccbadprefix", suffix);
+
+		// Act
+		var response = await httpClient.GetAsync(
+			"/connect/consent/client?client_id=bad_x",
+			TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		body.GetProperty("message").GetString().Should().Be("One or more validation errors occurred.");
+		body.GetProperty("errors")
+			.GetProperty("OAuthClientId")
+			.EnumerateArray()
+			.Select(message =>
+				message.GetString())
+			.Should()
+			.Equal("client_id must begin with 'dmauth_'.");
+		body.TryGetProperty("error", out _).Should().BeFalse();
+	}
+
 	private async Task<HttpClient> CreateAuthenticatedClientAsync(
 		string userNamePrefix,
 		string suffix) =>

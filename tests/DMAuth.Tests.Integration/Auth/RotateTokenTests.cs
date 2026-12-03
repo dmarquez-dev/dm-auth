@@ -22,6 +22,7 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 	[Fact]
 	public async Task RotateToken_WithMissingClientId_Returns400BadRequest()
 	{
+		// Arrange
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var httpClient = await factory.CreateAuthenticatedClientAsync(
 			$"rotnocid-{suffix}@example.com",
@@ -34,9 +35,17 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 			new("refresh_token", "some_refresh_token"),
 		]);
 
+		// Act
 		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
 
+		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_request",
+			["error_description"] = "'Client Id' must not be empty.",
+		});
 	}
 
 	[Fact]

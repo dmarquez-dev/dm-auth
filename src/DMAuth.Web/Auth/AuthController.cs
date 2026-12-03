@@ -309,8 +309,10 @@ public sealed class AuthController(
 	///		client), resolved by <see cref="ClientCredentialReader"/> before any command is dispatched.
 	///		Checks run in the order credentials, then <c>grant_type</c>, then the handler, and every
 	///		failure they produce is answered with an RFC 6749 section 5.2 <see cref="TokenErrorResponse"/>.
-	///		Validation and domain-rule failures raised by the pipeline keep the exception middleware's
-	///		response.
+	///		A validation failure raised by the pipeline is answered with 400 <c>invalid_request</c>,
+	///		its <c>error_description</c> carrying the failure messages, by
+	///		<see cref="TokenEndpointValidationExceptionFilter"/>. Domain-rule failures and other
+	///		exceptions keep the exception middleware's response.
 	/// </summary>
 	/// <param name="request">
 	///		The token request form fields.
@@ -321,6 +323,7 @@ public sealed class AuthController(
 	[HttpPost("token")]
 	[Consumes("application/x-www-form-urlencoded")]
 	[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+	[TypeFilter<TokenEndpointValidationExceptionFilter>]
 	[ProducesResponseType(StatusCodes.Status200OK)]
 	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status401Unauthorized)]
@@ -385,9 +388,15 @@ public sealed class AuthController(
 	/// <summary>
 	///		Revokes a refresh token per RFC 7009 on behalf of an authenticated client.
 	///		The client authenticates with client_secret_basic, client_secret_post, or none (a public
-	///		client), resolved by <see cref="ClientCredentialReader"/>; an unauthenticated client gets
-	///		401 invalid_client. After the client authenticates, returns 200 OK whether the token
-	///		existed or not, revoking it only when it was issued to that client.
+	///		client), resolved by <see cref="ClientCredentialReader"/>. After the client authenticates,
+	///		returns 200 OK whether the token existed or not, revoking it only when it was issued to
+	///		that client.
+	///		Every failure is answered with an RFC 6749 section 5.2 <see cref="TokenErrorResponse"/>:
+	///		malformed credentials are 400 <c>invalid_request</c>; a validation failure raised by the
+	///		pipeline is 400 <c>invalid_request</c> whose <c>error_description</c> carries the failure
+	///		messages, answered by <see cref="TokenEndpointValidationExceptionFilter"/>; and a client
+	///		that fails to authenticate is 401 <c>invalid_client</c>, with the Basic challenge when it
+	///		authenticated through the <c>Authorization</c> header.
 	/// </summary>
 	/// <param name="request">
 	///		The revocation request form fields.
@@ -397,9 +406,10 @@ public sealed class AuthController(
 	/// </param>
 	[HttpPost("revoke")]
 	[Consumes("application/x-www-form-urlencoded")]
+	[TypeFilter<TokenEndpointValidationExceptionFilter>]
 	[ProducesResponseType(StatusCodes.Status200OK)]
-	[ProducesResponseType(StatusCodes.Status400BadRequest)]
-	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType<TokenErrorResponse>(StatusCodes.Status401Unauthorized)]
 	public async Task<IActionResult> RevokeTokenAsync(
 		[FromForm] RevokeTokenRequest request,
 		CancellationToken cancellationToken)
@@ -408,7 +418,7 @@ public sealed class AuthController(
 
 		if (!credentialsResult.IsSuccess)
 		{
-			return MapClientAuthenticationError(credentialsResult, usedBasicHeader: true);
+			return MapTokenCredentialsError(credentialsResult);
 		}
 
 		var credentials = credentialsResult.Value;
@@ -422,7 +432,7 @@ public sealed class AuthController(
 
 		if (!result.IsSuccess)
 		{
-			return MapClientAuthenticationError(result, credentials.UsedBasicHeader);
+			return MapRevokeError(result, credentials.UsedBasicHeader);
 		}
 
 		return Ok();
@@ -462,28 +472,37 @@ public sealed class AuthController(
 	}
 
 	/// <summary>
-	///		Maps a failed result from client authentication or from a command dispatched after it,
-	///		adding a <c>WWW-Authenticate</c> challenge with the <c>Basic</c> scheme to a 401 when
-	///		the request authenticated through the <c>Authorization</c> header (RFC 6749 §5.2).
-	///		The reader fails with 401 only for an undecodable Basic header, so its failures pass
-	///		<see langword="true"/>.
+	///		Maps a failed revocation handler result to its RFC 7009 response: a client that failed to
+	///		authenticate is 401 <c>invalid_client</c>.
 	/// </summary>
-	private IActionResult MapClientAuthenticationError(
+	/// <param name="result">
+	///		The failed result returned by the revocation handler.
+	/// </param>
+	/// <param name="usedBasicHeader">
+	///		Whether the request authenticated through the <c>Authorization</c> header, which adds the
+	///		Basic challenge to the 401.
+	/// </param>
+	/// <returns>
+	///		The 401 response carrying the <c>invalid_client</c> <see cref="TokenErrorResponse"/>.
+	/// </returns>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when the result carries a category the revocation handler never returns, which is
+	///		a defect.
+	/// </exception>
+	private IActionResult MapRevokeError(
 		Result result,
-		bool usedBasicHeader)
-	{
-		if (usedBasicHeader && result.ErrorType == ResultError.Unauthorized)
+		bool usedBasicHeader) =>
+		result.ErrorType switch
 		{
-			Response.Headers.WWWAuthenticate = BasicChallenge;
-		}
-
-		return MapError(result);
-	}
+			ResultError.Unauthorized => InvalidClient(usedBasicHeader),
+			_ => throw new InvalidOperationException(
+				$"The revocation handler returned the unexpected error category {result.ErrorType}.")
+		};
 
 	/// <summary>
-	///		Maps a failed credential read at the token endpoint to its RFC 6749 section 5.2 response:
-	///		malformed credentials are 400 <c>invalid_request</c>, and an undecodable Basic header is
-	///		401 <c>invalid_client</c> with the Basic challenge.
+	///		Maps a failed credential read at the token or revocation endpoint to its RFC 6749
+	///		section 5.2 response: malformed credentials are 400 <c>invalid_request</c>, and an
+	///		undecodable Basic header is 401 <c>invalid_client</c> with the Basic challenge.
 	/// </summary>
 	/// <param name="result">
 	///		The failed result returned by <see cref="ClientCredentialReader.ReadAsync"/>.
