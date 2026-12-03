@@ -1,0 +1,49 @@
+{
+  "id": "20261203-2235-oauth-error-responses",
+  "name": "oauth-error-responses",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Make POST /connect/token and POST /connect/revoke answer every failure in the RFC 6749 section 5.2 / RFC 7009 section 2.2.1 error shape. Revoke's client-authentication failures move from {message} bodies to 401 {\"error\":\"invalid_client\"} (keeping the Basic challenge) and 400 {\"error\":\"invalid_request\"}; FluentValidation failures at the two OAuth endpoints answer 400 {\"error\":\"invalid_request\",\"error_description\":...} while every other endpoint keeps ExceptionHandlingMiddleware's {message, errors} body. The eight client-id prefix rule chains under Features/Auth stop on the first failure, so a null or empty client id yields one validation error instead of a NullReferenceException or a doubled message. Every behaviour change is pinned by a test shown red at the base. Closes backlog rows 150, 151, 139 and 144.",
+  "started": "2026-12-03T22:35:59Z",
+  "ended": "2026-12-03T23:53:44Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "5abd37b9-2a88-450f-96ab-c7eccdd605c9",
+      "sir": "1.0.62",
+      "started": "2026-12-03T22:35:59Z",
+      "ended": "2026-12-03T22:47:34Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "82284b24-d3d4-4868-a9f2-cbe073d260bf",
+      "sir": "1.0.62",
+      "started": "2026-12-03T22:48:45Z",
+      "ended": "2026-12-03T23:10:17Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "a051c55e-d289-4c7d-adcf-34330702cd61",
+      "sir": "1.0.62",
+      "started": "2026-12-03T23:13:35Z",
+      "ended": "2026-12-03T23:43:10Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "f91dbb54-27a6-41df-9f72-a20df26c056b",
+      "sir": "1.0.62",
+      "started": "2026-12-03T23:45:38Z",
+      "ended": "2026-12-03T23:53:44Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 },
+  "pushed": true
+}

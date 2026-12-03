@@ -1,0 +1,30 @@
+{
+  "session": "20261203-2235-oauth-error-responses",
+  "updatedAt": "2026-12-03T23:49:24Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261203-2235-oauth-error-responses",
+  "branch": "fix/oauth-error-responses",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "at 77a42e7 in the worktree: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj",
+      "runnable": true,
+      "probe": "at 77a42e7 in the worktree (--no-build): Passed! - Failed: 0, Passed: 294, Skipped: 0, Total: 294"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+      "runnable": true,
+      "probe": "at 77a42e7 in the worktree (--no-build): Passed! - Failed: 0, Passed: 174, Skipped: 0, Total: 174"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "77a42e700040e7d4151776ea5231d6231eec3451", "commit": "2529233157df4c081113446a61f648bcfca508fa", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "2529233157df4c081113446a61f648bcfca508fa", "commit": "6c33dde721bbeef1cfc6f75d66b504a9eb0d6246", "model": "opus" }
+  ],
+  "escalations": [],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 }
+}
