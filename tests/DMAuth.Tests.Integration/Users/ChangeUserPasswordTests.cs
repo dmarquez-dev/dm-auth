@@ -91,7 +91,7 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 		// Assert
 		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 		var rotateResponse = await RotateRawAsync(httpClient, oauthClientId, refreshToken);
-		rotateResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		rotateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 	}
 
 	[Fact]
@@ -116,6 +116,65 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 		changeResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 		var rotateResponse = await RotateRawAsync(httpClient, oauthClientId, refreshToken);
 		rotateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task ChangePassword_WhenRacingRotationCommitsWhileChangeIsHeld_RevokesTokenTheRotationIssued()
+	{
+		// Arrange
+		const string passwordChange = "password-change";
+		const string rotation = "rotation";
+		var raceGate = new RaceGate();
+		await using var raceHost = RaceGateHost.Create(factory, raceGate);
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await RaceGateHost.CreateAuthenticatedClientAsync(
+			raceHost,
+			$"changepwrace-{suffix}",
+			TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetRefreshTokenAsync(httpClient);
+
+		// Act
+		var passwordChangePending = httpClient.SendAsync(
+			RaceGate.CreateRequest(
+				HttpMethod.Post,
+				"/api/users/me/change-password",
+				JsonContent.Create(new { currentPassword = "Secure1!", newPassword = "NewSecure2@" }),
+				passwordChange),
+			TestCancellationToken);
+		await raceGate.WaitForArrivalAsync(passwordChange, TestCancellationToken);
+		var rotationPending = httpClient.SendAsync(
+			RaceGate.CreateRequest(
+				HttpMethod.Post,
+				"/connect/token",
+				new FormUrlEncodedContent(
+				[
+					new("grant_type", "refresh_token"),
+					new("client_id", oauthClientId),
+					new("refresh_token", refreshToken),
+				]),
+				rotation),
+			TestCancellationToken);
+		await raceGate.WaitForArrivalAsync(rotation, TestCancellationToken);
+
+		var rotationResponse = await raceGate.ReleaseAsync(rotation, rotationPending, TestCancellationToken);
+		var passwordChangeResponse = await raceGate.ReleaseAsync(
+			passwordChange,
+			passwordChangePending,
+			TestCancellationToken);
+
+		// Assert
+		rotationResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		passwordChangeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+		var rotationJson = await rotationResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		var issuedRefreshToken = rotationJson.GetProperty("refresh_token").GetString();
+		issuedRefreshToken.Should().NotBeNullOrEmpty();
+
+		var issuedTokenResponse = await RotateRawAsync(httpClient, oauthClientId, issuedRefreshToken!);
+		issuedTokenResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var issuedTokenJson = await issuedTokenResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		issuedTokenJson.GetProperty("error").GetString().Should().Be("invalid_grant");
 	}
 
 	private async Task<(string OAuthClientId, string RefreshToken)> GetRefreshTokenAsync(

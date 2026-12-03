@@ -67,7 +67,11 @@ public sealed class RevokeTokenHandler(
 			&& token.ClientId == client.Id)
 		{
 			token.Revoke();
-			await unitOfWork.SaveChangesAsync(cancellationToken);
+
+			// A false result means another request revoked or rotated the token after it was read
+			// here; the token is revoked either way, so the revocation still succeeds (RFC 7009
+			// section 2.2).
+			await unitOfWork.TrySaveChangesAsync(cancellationToken);
 		}
 
 		return TypedResult<bool>.Success(true);

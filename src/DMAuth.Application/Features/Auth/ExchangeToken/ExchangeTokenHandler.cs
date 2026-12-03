@@ -15,7 +15,10 @@ namespace DMAuth.Application.Features.Auth.ExchangeToken;
 /// <summary>
 ///		Handles the OAuth 2.0 authorization code exchange, validating the code and PKCE verifier,
 ///		then issuing an access token, optional ID token, and optional refresh token.
-///		Refuses an inactive user with invalid_grant before the code is consumed.
+///		A client failure is an Unauthorized result with invalid_client; every grant failure is an
+///		Invalid result whose error text describes it.
+///		A code that was already used, or whose exchange loses a race to another request, revokes
+///		the code's refresh token family and answers that the code has already been used.
 /// </summary>
 public sealed class ExchangeTokenHandler(
 	IClientRepository clientRepository,
@@ -44,14 +47,12 @@ public sealed class ExchangeTokenHandler(
 
 		if (client is null)
 		{
-			return TypedResult<ExchangeTokenResponse>.NotFound(
-				$"No client with client_id '{request.ClientId}' was found.");
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_client");
 		}
 
 		if (!client.IsActive)
 		{
-			return TypedResult<ExchangeTokenResponse>.Forbidden(
-				"This client is inactive and cannot participate in token exchange.");
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_client");
 		}
 
 		if (!IsClientAuthenticated(client, request.ClientSecret))
@@ -68,12 +69,14 @@ public sealed class ExchangeTokenHandler(
 
 		if (authCode is null)
 		{
-			return TypedResult<ExchangeTokenResponse>.Invalid("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Authorization code is invalid.");
 		}
 
 		if (authCode.ClientId != client.Id)
 		{
-			return TypedResult<ExchangeTokenResponse>.Invalid("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Authorization code was issued to another client.");
 		}
 
 		if (authCode.RedirectUri != request.RedirectUri)
@@ -90,14 +93,9 @@ public sealed class ExchangeTokenHandler(
 
 		if (authCode.UsedAt.HasValue)
 		{
-			await refreshTokenRepository.RevokeByTokenFamilyAsync(
+			return await RejectReusedCodeAsync(
 				authCode.Id,
 				cancellationToken);
-
-			await unitOfWork.SaveChangesAsync(cancellationToken);
-
-			return TypedResult<ExchangeTokenResponse>.Unauthorized(
-				"Authorization code has already been used.");
 		}
 
 		var verifierHash = Base64Url.EncodeToString(
@@ -113,15 +111,10 @@ public sealed class ExchangeTokenHandler(
 			authCode.UserId,
 			cancellationToken);
 
-		if (user is null)
+		if (user is null || !user.IsActive)
 		{
-			return TypedResult<ExchangeTokenResponse>.NotFound(
-				$"No user with ID '{authCode.UserId}' was found.");
-		}
-
-		if (!user.IsActive)
-		{
-			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"The user this authorization code was issued to is not available.");
 		}
 
 		authCode.MarkAsUsed();
@@ -166,7 +159,14 @@ public sealed class ExchangeTokenHandler(
 			refreshToken = plainToken;
 		}
 
-		await unitOfWork.SaveChangesAsync(cancellationToken);
+		if (!await unitOfWork.TrySaveChangesAsync(cancellationToken))
+		{
+			// Another request used this code after it was read here. The failed save discarded
+			// this exchange's changes, so the loser answers exactly as a sequential reuse would.
+			return await RejectReusedCodeAsync(
+				authCode.Id,
+				cancellationToken);
+		}
 
 		return TypedResult<ExchangeTokenResponse>.Success(
 			new ExchangeTokenResponse(
@@ -176,6 +176,32 @@ public sealed class ExchangeTokenHandler(
 				"Bearer",
 				tokenService.AccessTokenExpirySeconds,
 				authCode.Scopes));
+	}
+
+	/// <summary>
+	///		Revokes every refresh token issued from the authorization code and answers that the
+	///		code has already been used, per RFC 6749 section 4.1.2.
+	///		The save carries no tracked modification, only the staged family revocation, so it
+	///		cannot conflict.
+	/// </summary>
+	/// <param name="authorizationCodeId">
+	///		The identifier of the reused authorization code, which is its refresh token family.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	private async Task<TypedResult<ExchangeTokenResponse>> RejectReusedCodeAsync(
+		Guid authorizationCodeId,
+		CancellationToken cancellationToken)
+	{
+		await refreshTokenRepository.RevokeByTokenFamilyAsync(
+			authorizationCodeId,
+			cancellationToken);
+
+		await unitOfWork.SaveChangesAsync(cancellationToken);
+
+		return TypedResult<ExchangeTokenResponse>.Invalid(
+			"Authorization code has already been used.");
 	}
 
 	private bool IsClientAuthenticated(

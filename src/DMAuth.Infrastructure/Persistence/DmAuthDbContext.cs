@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Domain.Entities.AuthorizationCode;
 using DMAuth.Domain.Entities.Client;
@@ -55,9 +56,135 @@ public class DmAuthDbContext(
 	public DbSet<Consent> Consents =>
 		Set<Consent>();
 
+	/// <summary>
+	///		The refresh token revocations staged since the last successful save, applied first by
+	///		the next save. Each holds the filter selecting the live tokens to revoke, and the
+	///		set-based update that revokes them on a relational provider.
+	/// </summary>
+	private readonly List<(Expression<Func<RefreshToken, bool>> LiveTokens, Func<CancellationToken, Task> BulkRevokeAsync)> _stagedRefreshTokenRevocations = [];
+
 	/// <inheritdoc />
 	Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken) =>
-		base.SaveChangesAsync(cancellationToken);
+		CommitAsync(cancellationToken);
+
+	/// <inheritdoc />
+	async Task<bool> IUnitOfWork.TrySaveChangesAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			await CommitAsync(cancellationToken);
+
+			return true;
+		}
+		catch (DbUpdateConcurrencyException)
+		{
+			// A lost single-use race is an expected outcome the caller handles through the return
+			// value. Discard everything this unit of work held, so the caller can stage new work.
+			ChangeTracker.Clear();
+			_stagedRefreshTokenRevocations.Clear();
+
+			return false;
+		}
+	}
+
+	/// <summary>
+	///		Stages a refresh token revocation that the next save of this unit of work applies
+	///		before its tracked changes.
+	/// </summary>
+	/// <param name="liveTokens">
+	///		The filter selecting the non-revoked tokens to revoke; on a non-relational provider
+	///		the save loads the tokens it selects and revokes each as a tracked change.
+	/// </param>
+	/// <param name="bulkRevokeAsync">
+	///		The set-based update that revokes the selected tokens on a relational provider; the
+	///		save runs it inside its transaction and passes it the save's cancellation token.
+	/// </param>
+	internal void StageRefreshTokenRevocation(
+		Expression<Func<RefreshToken, bool>> liveTokens,
+		Func<CancellationToken, Task> bulkRevokeAsync) =>
+		_stagedRefreshTokenRevocations.Add((liveTokens, bulkRevokeAsync));
+
+	/// <summary>
+	///		Applies the staged revocations and then the tracked changes, in one transaction run
+	///		through the execution strategy on a relational provider.
+	/// </summary>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	private async Task CommitAsync(CancellationToken cancellationToken)
+	{
+		if (!Database.IsRelational())
+		{
+			await CommitWithoutTransactionAsync(cancellationToken);
+
+			return;
+		}
+
+		var executionStrategy = Database.CreateExecutionStrategy();
+
+		await executionStrategy.ExecuteAsync(
+			CommitInTransactionAsync,
+			cancellationToken);
+
+		ChangeTracker.AcceptAllChanges();
+		_stagedRefreshTokenRevocations.Clear();
+	}
+
+	/// <summary>
+	///		Runs one attempt of a relational commit: opens a transaction, applies every staged
+	///		set-based revocation, saves the tracked changes without accepting them (so a retry
+	///		resends them), and commits. A failure disposes the transaction uncommitted.
+	/// </summary>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	private async Task CommitInTransactionAsync(CancellationToken cancellationToken)
+	{
+		await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+
+		foreach (var revocation in _stagedRefreshTokenRevocations)
+		{
+			await revocation.BulkRevokeAsync(cancellationToken);
+		}
+
+		await base.SaveChangesAsync(
+			acceptAllChangesOnSuccess: false,
+			cancellationToken);
+
+		await transaction.CommitAsync(cancellationToken);
+	}
+
+	/// <summary>
+	///		Commits on a provider that supports neither transactions nor set-based updates (the
+	///		EF Core in-memory provider): loads the tokens each staged revocation selects, revokes
+	///		them as tracked changes, and saves.
+	/// </summary>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	private async Task CommitWithoutTransactionAsync(CancellationToken cancellationToken)
+	{
+		foreach (var revocation in _stagedRefreshTokenRevocations)
+		{
+			var liveTokens = await RefreshTokens
+				.Where(revocation.LiveTokens)
+				.ToListAsync(cancellationToken);
+
+			foreach (var token in liveTokens)
+			{
+				// A token already tracked by this context may carry a pending revocation or
+				// rotation the store does not have yet; it needs no second revocation.
+				if (token.RevokedAt is null)
+				{
+					token.Revoke();
+				}
+			}
+		}
+
+		_stagedRefreshTokenRevocations.Clear();
+
+		await base.SaveChangesAsync(cancellationToken);
+	}
 
 	/// <inheritdoc />
 	protected override void OnModelCreating(ModelBuilder modelBuilder)

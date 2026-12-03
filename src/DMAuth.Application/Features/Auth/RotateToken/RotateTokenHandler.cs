@@ -16,7 +16,10 @@ namespace DMAuth.Application.Features.Auth.RotateToken;
 /// <summary>
 ///		Handles refresh token rotation: validates the presented token, detects reuse,
 ///		revokes the old token, and issues a new access token and refresh token.
-///		Refuses a token whose user is missing or inactive with invalid_grant.
+///		A client failure is an Unauthorized result with invalid_client; every grant failure is an
+///		Invalid result whose error text describes it.
+///		A token that was already revoked, or whose rotation loses a race to another request,
+///		revokes its whole family and answers that the token has already been used.
 /// </summary>
 public sealed class RotateTokenHandler(
 	IClientRepository clientRepository,
@@ -38,14 +41,12 @@ public sealed class RotateTokenHandler(
 
 		if (client is null)
 		{
-			return TypedResult<ExchangeTokenResponse>.NotFound(
-				$"No client with client_id '{request.ClientId}' was found.");
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_client");
 		}
 
 		if (!client.IsActive)
 		{
-			return TypedResult<ExchangeTokenResponse>.Forbidden(
-				"This client is inactive and cannot participate in token exchange.");
+			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_client");
 		}
 
 		if (!IsClientAuthenticated(client, request.ClientSecret))
@@ -62,29 +63,26 @@ public sealed class RotateTokenHandler(
 
 		if (token is null)
 		{
-			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Refresh token is invalid.");
 		}
 
 		if (token.RevokedAt.HasValue)
 		{
-			await refreshTokenRepository.RevokeByTokenFamilyAsync(
+			return await RejectReusedTokenAsync(
 				token.FamilyId,
 				cancellationToken);
-
-			await unitOfWork.SaveChangesAsync(cancellationToken);
-
-			return TypedResult<ExchangeTokenResponse>.Unauthorized(
-				"Refresh token has already been used.");
 		}
 
 		if (token.ClientId != client.Id)
 		{
-			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Refresh token was issued to another client.");
 		}
 
 		if (token.ExpiresAt <= DateTimeOffset.UtcNow)
 		{
-			return TypedResult<ExchangeTokenResponse>.Unauthorized(
+			return TypedResult<ExchangeTokenResponse>.Invalid(
 				"Refresh token has expired.");
 		}
 
@@ -94,7 +92,8 @@ public sealed class RotateTokenHandler(
 
 		if (user is null || !user.IsActive)
 		{
-			return TypedResult<ExchangeTokenResponse>.Unauthorized("invalid_grant");
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"The user this refresh token was issued to is not available.");
 		}
 
 		var (plainToken, newTokenHash) = tokenService.GenerateRefreshToken();
@@ -114,7 +113,15 @@ public sealed class RotateTokenHandler(
 			client.ClientId,
 			token.Scopes);
 
-		await unitOfWork.SaveChangesAsync(cancellationToken);
+		if (!await unitOfWork.TrySaveChangesAsync(cancellationToken))
+		{
+			// Another request revoked or rotated this token after it was read here. The failed
+			// save discarded this rotation's changes, so the loser answers exactly as a sequential
+			// reuse would.
+			return await RejectReusedTokenAsync(
+				token.FamilyId,
+				cancellationToken);
+		}
 
 		return TypedResult<ExchangeTokenResponse>.Success(
 			new ExchangeTokenResponse(
@@ -124,6 +131,32 @@ public sealed class RotateTokenHandler(
 				"Bearer",
 				tokenService.AccessTokenExpirySeconds,
 				token.Scopes));
+	}
+
+	/// <summary>
+	///		Revokes every refresh token in the presented token's family and answers that the
+	///		token has already been used.
+	///		The save carries no tracked modification, only the staged family revocation, so it
+	///		cannot conflict.
+	/// </summary>
+	/// <param name="familyId">
+	///		The family of the reused refresh token.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	private async Task<TypedResult<ExchangeTokenResponse>> RejectReusedTokenAsync(
+		Guid familyId,
+		CancellationToken cancellationToken)
+	{
+		await refreshTokenRepository.RevokeByTokenFamilyAsync(
+			familyId,
+			cancellationToken);
+
+		await unitOfWork.SaveChangesAsync(cancellationToken);
+
+		return TypedResult<ExchangeTokenResponse>.Invalid(
+			"Refresh token has already been used.");
 	}
 
 	private bool IsClientAuthenticated(

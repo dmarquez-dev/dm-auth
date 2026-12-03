@@ -1,0 +1,49 @@
+{
+  "id": "20261203-1803-token-single-use",
+  "name": "token-single-use",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Close three token-leg backlog rows before external clients integrate. DB-001: configure AuthorizationCode.UsedAt and RefreshToken.RevokedAt as EF Core concurrency tokens (with an empty-bodied migration), and add IUnitOfWork.TrySaveChangesAsync so the exchange and rotation handlers answer a lost race exactly as a reuse, and the revoke endpoint answers 200 rather than 500. Row 146: make RevokeByUserAsync and RevokeByTokenFamilyAsync set-based, staged and applied in the unit of work's own save, so a rotation racing a password change or reuse detection leaves no live token. DA-008: require an S256 code_challenge of exactly 43 base64url characters and validate code_verifier as 43-128 unreserved characters through a new CodeVerifierPolicy. At Gate 2 the token endpoint's error responses were also brought to RFC 6749 §5.2: grant failures answer 400 invalid_grant with error_description, client failures 401 invalid_client, malformed requests invalid_request or unsupported_grant_type. Five deterministic HTTP race tests, driven by a test-only gate, show each race red before the fix and green after; persistence tests run on SQLite and in-memory.",
+  "started": "2026-12-03T18:03:53Z",
+  "ended": "2026-12-03T22:27:39Z",
+  "parent": null,
+  "children": [],
+  "integration": "pr",
+  "branchType": "fix",
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "a0029abd-de97-48c7-b265-1a50c352b237",
+      "sir": "1.0.62",
+      "started": "2026-12-03T18:03:53Z",
+      "ended": "2026-12-03T18:07:38Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "c17d2b02-6248-4291-a97b-adb0c200dd01",
+      "sir": "1.0.62",
+      "started": "2026-12-03T18:13:21Z",
+      "ended": "2026-12-03T19:07:32Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "61a1bd66-8e62-4020-b689-6e8e656561ba",
+      "sir": "1.0.62",
+      "started": "2026-12-03T19:10:01Z",
+      "ended": "2026-12-03T22:10:53Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "d94fd999-6c8b-4013-a787-7d7e546017ce",
+      "sir": "1.0.62",
+      "started": "2026-12-03T22:12:36Z",
+      "ended": "2026-12-03T22:27:39Z",
+      "outcome": "complete"
+    }
+  ],
+  "pushed": true,
+  "metrics": { "userInteractions": 6, "escalationsRaised": 6, "reviewRounds": 1 }
+}

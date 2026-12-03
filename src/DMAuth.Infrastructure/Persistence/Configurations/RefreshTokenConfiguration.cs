@@ -42,7 +42,8 @@ public class RefreshTokenConfiguration
 			.IsRequired();
 
 		builder.Property(token =>
-			token.RevokedAt);
+			token.RevokedAt)
+			.IsConcurrencyToken();
 
 		builder.Property(token =>
 			token.ReplacedByToken)
