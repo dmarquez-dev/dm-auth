@@ -41,6 +41,9 @@ public class ExchangeTokenHandlerTests
 		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
 			.Returns(CreateUser());
 
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(true);
+
 		_handler = new ExchangeTokenHandler(
 			_clientRepository,
 			_authCodeRepository,
@@ -62,46 +65,61 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WhenClientNotFound_ReturnsNotFound()
+	public async Task Handle_WhenClientNotFound_ReturnsInvalidClient()
 	{
+		// Arrange
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns((Client?)null);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.NotFound);
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_client");
 	}
 
 	[Fact]
-	public async Task Handle_WhenClientIsInactive_ReturnsForbidden()
+	public async Task Handle_WhenClientIsInactive_ReturnsInvalidClient()
 	{
+		// Arrange
 		var client = CreateActiveClient();
 		client.Deactivate();
 
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(client);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.Forbidden);
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_client");
 	}
 
 	[Fact]
 	public async Task Handle_WhenCodeNotFound_ReturnsInvalid()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns((AuthorizationCode?)null);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code is invalid.");
 	}
 
 	[Fact]
 	public async Task Handle_WhenCodeClientIdMismatch_ReturnsInvalid()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		var authCode = CreateAuthCode(clientId: Guid.NewGuid());
@@ -109,9 +127,12 @@ public class ExchangeTokenHandlerTests
 		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(authCode);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code was issued to another client.");
 	}
 
 	[Fact]
@@ -145,8 +166,9 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WhenCodeAlreadyUsed_RevokesTokenFamilyAndReturnsUnauthorized()
+	public async Task Handle_WhenCodeAlreadyUsed_RevokesTokenFamilyAndReturnsInvalid()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		var authCode = CreateAuthCode();
@@ -155,13 +177,56 @@ public class ExchangeTokenHandlerTests
 		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(authCode);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		await _refreshTokenRepository.Received(1).RevokeByTokenFamilyAsync(
 			authCode.Id,
 			Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code has already been used.");
+	}
+
+	[Fact]
+	public async Task Handle_WhenExchangeLosesRace_RevokesTokenFamilyAndReturnsAlreadyUsed()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode(scopes: "openid offline_access");
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(false);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.Value.Should().BeNull();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code has already been used.");
+		await _refreshTokenRepository.Received(1).RevokeByTokenFamilyAsync(
+			authCode.Id,
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		Received.InOrder(() =>
+		{
+			_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>());
+			_refreshTokenRepository.RevokeByTokenFamilyAsync(
+				authCode.Id,
+				Arg.Any<CancellationToken>());
+			_unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+		});
 	}
 
 	[Fact]
@@ -217,17 +282,21 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WhenOpenIdScopeGranted_AndUserNotFound_ReturnsNotFound()
+	public async Task Handle_WhenOpenIdScopeGranted_AndUserNotFound_ReturnsInvalidGrant()
 	{
+		// Arrange
 		SetupActiveClient();
 		SetupValidAuthCode(scopes: "openid");
 
 		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
 			.Returns((User?)null);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.NotFound);
+		// Assert
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 	}
 
 	[Fact]
@@ -278,14 +347,21 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WithValidRequest_SavesChanges()
+	public async Task Handle_WithValidRequest_CommitsThroughTrySaveChanges()
 	{
+		// Arrange
 		SetupActiveClient();
 		SetupValidAuthCode();
 
+		// Act
 		await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		// Assert
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -416,13 +492,14 @@ public class ExchangeTokenHandlerTests
 
 		// Assert
 		result.IsSuccess.Should().BeFalse();
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
-		result.Error.Should().Be("invalid_grant");
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 		_tokenService.DidNotReceive().GenerateAccessToken(
 			Arg.Any<Guid>(),
 			Arg.Any<string>(),
 			Arg.Any<string>());
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -438,17 +515,18 @@ public class ExchangeTokenHandlerTests
 
 		// Assert
 		result.IsSuccess.Should().BeFalse();
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
-		result.Error.Should().Be("invalid_grant");
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 		_tokenService.DidNotReceive().GenerateAccessToken(
 			Arg.Any<Guid>(),
 			Arg.Any<string>(),
 			Arg.Any<string>());
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
-	public async Task Handle_WhenUserNotFoundWithoutOpenIdScope_ReturnsNotFound()
+	public async Task Handle_WhenUserNotFoundWithoutOpenIdScope_ReturnsInvalidGrant()
 	{
 		// Arrange
 		SetupActiveClient();
@@ -462,8 +540,10 @@ public class ExchangeTokenHandlerTests
 
 		// Assert
 		result.IsSuccess.Should().BeFalse();
-		result.ErrorType.Should().Be(ResultError.NotFound);
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	private void SetupInactiveUser()
@@ -560,6 +640,7 @@ public class ExchangeTokenHandlerTests
 		Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
 	private const string PlainCode = "test_plain_code";
+	private const string UserNotAvailableError = "The user this authorization code was issued to is not available.";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 	private static readonly string CodeVerifier = new('v', 43);

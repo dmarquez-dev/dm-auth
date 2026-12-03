@@ -39,6 +39,9 @@ public class RotateTokenHandlerTests
 		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
 			.Returns(CreateUser());
 
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(true);
+
 		_handler = new RotateTokenHandler(
 			_clientRepository,
 			_refreshTokenRepository,
@@ -49,46 +52,61 @@ public class RotateTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WhenClientNotFound_ReturnsNotFound()
+	public async Task Handle_WhenClientNotFound_ReturnsInvalidClient()
 	{
+		// Arrange
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns((Client?)null);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.NotFound);
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_client");
 	}
 
 	[Fact]
-	public async Task Handle_WhenClientIsInactive_ReturnsForbidden()
+	public async Task Handle_WhenClientIsInactive_ReturnsInvalidClient()
 	{
+		// Arrange
 		var client = CreateActiveClient();
 		client.Deactivate();
 
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(client);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.Forbidden);
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("invalid_client");
 	}
 
 	[Fact]
-	public async Task Handle_WhenTokenNotFound_ReturnsUnauthorized()
+	public async Task Handle_WhenTokenNotFound_ReturnsInvalidGrant()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns((RefreshToken?)null);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		// Assert
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Refresh token is invalid.");
 	}
 
 	[Fact]
-	public async Task Handle_WhenTokenAlreadyRevoked_RevokesTokenFamilyAndReturnsUnauthorized()
+	public async Task Handle_WhenTokenAlreadyRevoked_RevokesTokenFamilyAndReturnsInvalidGrant()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		var token = CreateActiveRefreshToken();
@@ -97,18 +115,62 @@ public class RotateTokenHandlerTests
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(token);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		await _refreshTokenRepository.Received(1).RevokeByTokenFamilyAsync(
 			token.FamilyId,
 			Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Refresh token has already been used.");
 	}
 
 	[Fact]
-	public async Task Handle_WhenTokenClientIdMismatch_ReturnsUnauthorized()
+	public async Task Handle_WhenRotationLosesRace_RevokesTokenFamilyAndReturnsAlreadyUsed()
 	{
+		// Arrange
+		SetupActiveClient();
+
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(false);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.Value.Should().BeNull();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Refresh token has already been used.");
+		await _refreshTokenRepository.Received(1).RevokeByTokenFamilyAsync(
+			token.FamilyId,
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		Received.InOrder(() =>
+		{
+			_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>());
+			_refreshTokenRepository.RevokeByTokenFamilyAsync(
+				token.FamilyId,
+				Arg.Any<CancellationToken>());
+			_unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+		});
+	}
+
+	[Fact]
+	public async Task Handle_WhenTokenClientIdMismatch_ReturnsInvalidGrant()
+	{
+		// Arrange
 		SetupActiveClient();
 
 		var token = CreateActiveRefreshToken(clientId: Guid.NewGuid());
@@ -116,14 +178,18 @@ public class RotateTokenHandlerTests
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(token);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		// Assert
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Refresh token was issued to another client.");
 	}
 
 	[Fact]
-	public async Task Handle_WhenTokenExpired_ReturnsUnauthorized()
+	public async Task Handle_WhenTokenExpired_ReturnsInvalidGrant()
 	{
+		// Arrange
 		SetupActiveClient();
 
 		var token = CreateActiveRefreshToken(expiresAt: DateTimeOffset.UtcNow.AddDays(-1));
@@ -131,9 +197,12 @@ public class RotateTokenHandlerTests
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(token);
 
+		// Act
 		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		// Assert
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Refresh token has expired.");
 	}
 
 	[Fact]
@@ -188,14 +257,21 @@ public class RotateTokenHandlerTests
 	}
 
 	[Fact]
-	public async Task Handle_WithValidRequest_SavesChanges()
+	public async Task Handle_WithValidRequest_CommitsThroughTrySaveChanges()
 	{
+		// Arrange
 		SetupActiveClient();
 		SetupActiveRefreshToken();
 
+		// Act
 		await _handler.Handle(ValidCommand(), TestCancellationToken);
 
-		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		// Assert
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -308,10 +384,11 @@ public class RotateTokenHandlerTests
 
 		// Assert
 		result.IsSuccess.Should().BeFalse();
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
-		result.Error.Should().Be("invalid_grant");
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -329,10 +406,11 @@ public class RotateTokenHandlerTests
 
 		// Assert
 		result.IsSuccess.Should().BeFalse();
-		result.ErrorType.Should().Be(ResultError.Unauthorized);
-		result.Error.Should().Be("invalid_grant");
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(UserNotAvailableError);
 		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	private Client SetupConfidentialClient()
@@ -401,6 +479,7 @@ public class RotateTokenHandlerTests
 		Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
 	private const string PlainToken = "test_plain_refresh_token";
+	private const string UserNotAvailableError = "The user this refresh token was issued to is not available.";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 }

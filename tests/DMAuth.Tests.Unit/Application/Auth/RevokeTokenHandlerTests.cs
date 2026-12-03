@@ -30,6 +30,9 @@ public class RevokeTokenHandlerTests
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(_activeClient);
 
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(true);
+
 		_handler = new RevokeTokenHandler(
 			_clientRepository,
 			_refreshTokenRepository,
@@ -51,12 +54,16 @@ public class RevokeTokenHandlerTests
 	[Fact]
 	public async Task Handle_WhenTokenNotFound_DoesNotSaveChanges()
 	{
+		// Arrange
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns((RefreshToken?)null);
 
+		// Act
 		await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -76,29 +83,59 @@ public class RevokeTokenHandlerTests
 	[Fact]
 	public async Task Handle_WhenTokenAlreadyRevoked_DoesNotSaveChanges()
 	{
+		// Arrange
 		var token = CreateActiveRefreshToken();
 		token.Revoke();
 
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(token);
 
+		// Act
 		await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
-	public async Task Handle_WhenTokenIsActive_RevokesTokenAndSavesChanges()
+	public async Task Handle_WhenTokenIsActive_RevokesTokenAndCommitsThroughTrySaveChanges()
 	{
+		// Arrange
 		var token = CreateActiveRefreshToken();
 
 		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(token);
 
+		// Act
 		await _handler.Handle(ValidCommand(), TestCancellationToken);
 
+		// Assert
 		token.RevokedAt.Should().NotBeNull();
-		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenRevocationLosesRaceToRotation_ReturnsSuccess()
+	{
+		// Arrange
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
+			.Returns(false);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+		result.Value.Should().BeTrue();
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -128,6 +165,7 @@ public class RevokeTokenHandlerTests
 		result.IsSuccess.Should().BeTrue();
 		token.RevokedAt.Should().BeNull();
 		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	[Fact]
@@ -246,7 +284,8 @@ public class RevokeTokenHandlerTests
 		// Assert
 		result.IsSuccess.Should().BeTrue();
 		token.RevokedAt.Should().NotBeNull();
-		await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.Received(1).TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	private Client SetupConfidentialClient()
