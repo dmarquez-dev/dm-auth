@@ -5,12 +5,14 @@ using DMAuth.Application.Features.Users.Register;
 using DMAuth.Application.Features.Users.UpdateProfile;
 using DMAuth.Web.Common;
 using DMAuth.Web.Common.CurrentUser;
+using DMAuth.Web.Common.RateLimiting;
 using DMAuth.Web.Users.Requests;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace DMAuth.Web.Users;
 
@@ -33,6 +35,7 @@ public sealed class UserController(
 	///		A token to cancel the operation.
 	/// </param>
 	[HttpPost("register")]
+	[EnableRateLimiting(RateLimitingPolicyNames.Register)]
 	[ProducesResponseType<RegisterUserResponse>(StatusCodes.Status201Created)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -67,6 +70,7 @@ public sealed class UserController(
 	///		A token to cancel the operation.
 	/// </param>
 	[HttpPost("login")]
+	[EnableRateLimiting(RateLimitingPolicyNames.Login)]
 	[ProducesResponseType<LoginUserResponse>(StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]

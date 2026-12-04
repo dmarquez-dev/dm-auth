@@ -14,6 +14,7 @@ using DMAuth.Web.Auth.Requests;
 using DMAuth.Web.Auth.TokenEndpoint;
 using DMAuth.Web.Common;
 using DMAuth.Web.Common.CurrentUser;
+using DMAuth.Web.Common.RateLimiting;
 using DMAuth.Web.Common.Settings;
 using MediatR;
 using Microsoft.AspNetCore.Antiforgery;
@@ -21,6 +22,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
 
@@ -321,6 +323,7 @@ public sealed class AuthController(
 	///		A token to cancel the operation.
 	/// </param>
 	[HttpPost("token")]
+	[EnableRateLimiting(RateLimitingPolicyNames.Token)]
 	[Consumes("application/x-www-form-urlencoded")]
 	[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 	[TypeFilter<TokenEndpointValidationExceptionFilter>]
@@ -405,6 +408,7 @@ public sealed class AuthController(
 	///		A token to cancel the operation.
 	/// </param>
 	[HttpPost("revoke")]
+	[EnableRateLimiting(RateLimitingPolicyNames.Revoke)]
 	[Consumes("application/x-www-form-urlencoded")]
 	[TypeFilter<TokenEndpointValidationExceptionFilter>]
 	[ProducesResponseType(StatusCodes.Status200OK)]

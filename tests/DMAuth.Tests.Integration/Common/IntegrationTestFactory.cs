@@ -57,6 +57,15 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 		// A test of a non-default base URL sets its own value with UseSetting on a derived host.
 		builder.UseSetting("Client:BaseUrl", string.Empty);
 
+		// Raise every rate limit far above what any test sends, so the many requests a test class
+		// makes from the test server's single address are never answered 429. The windows keep
+		// their appsettings.json values. A test of the limiter itself sets its own limit with
+		// UseSetting on a derived host.
+		builder.UseSetting("RateLimiting:Login:PermitLimit", "1000000");
+		builder.UseSetting("RateLimiting:Register:PermitLimit", "1000000");
+		builder.UseSetting("RateLimiting:Token:PermitLimit", "1000000");
+		builder.UseSetting("RateLimiting:Revoke:PermitLimit", "1000000");
+
 		// ConfigureTestServices runs after the app's own ConfigureServices, ensuring
 		// our overrides take effect after SQL Server is registered by the app.
 		builder.ConfigureTestServices(services =>
