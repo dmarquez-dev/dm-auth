@@ -197,7 +197,7 @@ Bootstrap Azure Key Vault as an `IConfiguration` provider before any service reg
 builder.Configuration.AddAzureKeyVault(vaultUri, new DefaultAzureCredential());
 ```
 
-`DefaultAzureCredential` tries a chain of credential sources in order — Visual Studio / `az login` in development, and Managed Identity in production — with no code change required between environments. All `appsettings.json` secret fields are set to `null` as placeholders; the Key Vault provider overlays the real values at startup.
+`DefaultAzureCredential` tries a chain of credential sources in order — developer credentials such as Visual Studio or the Azure CLI, and Managed Identity in production — with no code change required between environments. The provider is added only when `KeyVault:Enabled` is true (the default); Development turns it off (see ADR-010). All `appsettings.json` secret fields are set to `null` as placeholders; the Key Vault provider overlays the real values at startup.
 
 **Consequences:**
 - Secrets are never committed to source control — `appsettings.json` contains only null placeholders
@@ -205,7 +205,7 @@ builder.Configuration.AddAzureKeyVault(vaultUri, new DefaultAzureCredential());
 - Managed Identity in production means no credential rotation is needed for Key Vault access itself
 - Key Vault secrets can be rotated without redeployment; the new value takes effect on next app restart
 - If Key Vault is unreachable at startup, the application fails fast (the Key Vault URI check throws `InvalidOperationException` if absent)
-- Local development requires an active `az login` session with permissions to the Key Vault; new contributors must be granted access
+- Development does not use Key Vault (see ADR-010): `appsettings.Development.json` sets `KeyVault:Enabled` to `false`, so the provider is never added, and the signing key `Jwt:RsaPrivateKeyPem` comes from .NET user secrets on `src/DMAuth.Web`, set by `eng/dev/setup.ps1` when absent. No Azure sign-in or vault access is needed locally
 
 **Alternatives Considered:**
 - **`dotnet user-secrets` only:** Sufficient for local development but does not scale to team environments or production. Secrets must be distributed to each developer manually.
@@ -216,7 +216,7 @@ builder.Configuration.AddAzureKeyVault(vaultUri, new DefaultAzureCredential());
 
 ## ADR-009: Docker Compose for Local SQL Server Development
 
-**Status:** Accepted
+**Status:** Superseded by ADR-010
 
 **Context:**
 The project's production and development databases are hosted on Azure. Contributors without an Azure account — or those who prefer a fully local environment — have no way to run the application without cloud access.
@@ -235,3 +235,35 @@ Provide a `docker-compose.yml` at `eng/dev/` that runs SQL Server 2022 Developer
 - **SQL Server LocalDB:** Windows-only and requires Visual Studio or a standalone installer. Excludes macOS and Linux contributors.
 - **SQLite for local development:** Would require a second EF Core provider and migration path. Behavioral differences between SQLite and SQL Server could mask bugs. Rejected in favor of running the actual target database engine locally.
 - **Require Azure access for all contributors:** Rejected — adds onboarding friction, requires Azure account provisioning, and creates a hard dependency on external infrastructure for local development.
+
+---
+
+## ADR-010: Local SQL Server Named Instance for Development, Key Vault Off
+
+**Status:** Accepted
+
+**Context:**
+Development read its connection string, JWT signing key and Application Insights string from the `kv-dmauth-dev` vault, against an Azure dev SQL database, so every contributor needed an Azure sign-in and vault access. ADR-009's Docker Compose alternative was a second, separately maintained setup path that the setup script did not cover. Local development should need no Azure resource, and there should be one setup path.
+
+**Decision:**
+Development runs against the SQL Server named instance `localhost\Dev` with Windows authentication and database `DMAuth`:
+
+```
+Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True
+```
+
+- `appsettings.Development.json` holds that connection string as `ConnectionStrings:DmAuth` and sets `KeyVault:Enabled` to `false`, so the Key Vault provider is not added in Development (ADR-008 still applies in production).
+- `eng/dev/setup.ps1` (`#Requires -Version 7.1`; parameters `-Server`, default `localhost\Dev`, `-Database`, default `DMAuth`, and `-Seed`) provisions the database: it applies the EF Core migrations, ensures the .NET user secret `Jwt:RsaPrivateKeyPem` on `src/DMAuth.Web` (generating a 2048-bit RSA key when none is set, never printing it), and runs `eng/dev/seed-data.sql` only under `-Seed`. It calls no `az` command and reads no vault.
+- `eng/dev/docker-compose.yml` is removed; this ADR supersedes ADR-009.
+- The Azure dev SQL database and the `kv-dmauth-dev` vault are retired manually, outside the repository.
+
+**Consequences:**
+- Local development needs no Azure account, Azure CLI sign-in or vault access
+- One documented setup path (`.\eng\dev\setup.ps1 -Seed`) instead of three
+- The signing key is per machine, in user secrets; it never enters source control
+- Contributors need SQL Server with a `Dev` named instance reachable with Windows authentication, which ties the documented path to Windows
+- Development no longer exercises the Key Vault bootstrap; that path runs only where `KeyVault:Enabled` is true
+
+**Alternatives Considered:**
+- **Keep the Azure dev database and `kv-dmauth-dev`:** Rejected — keeps an Azure dependency and cost for local work, and the shared database can lag the migrations on a branch.
+- **Keep Docker Compose (ADR-009):** Rejected — a second setup path with SQL authentication and an SA password to manage, not covered by the setup script.
