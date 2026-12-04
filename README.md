@@ -16,6 +16,8 @@ DM Auth provides user identity management and enables external client applicatio
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`#Requires -Version 7.1`): the script PEM-encodes the JWT signing key with `PemEncoding.Write`, a .NET 5 API, and PowerShell 7.1 is the first release built on .NET 5; the `SqlServer` module is installed automatically on first seeded run
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — the EF Core CLI tool, installed globally with `dotnet tool install -g dotnet-ef` (the repository has no local tool manifest); required by `setup.ps1` and by manual step a in [§ 3](#3-set-up-the-development-environment), which run `dotnet ef database update`
+- [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — required only by manual seed step c in [§ 3](#3-set-up-the-development-environment); `setup.ps1 -Seed` seeds through the `SqlServer` module's `Invoke-Sqlcmd` instead
 - SQL Server with a named instance `Dev` (`localhost\Dev`) reachable with Windows authentication
 - [Node.js 18+](https://nodejs.org/) (for the React SPA)
 
@@ -25,6 +27,8 @@ DM Auth provides user identity management and enables external client applicatio
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — verify with `dotnet --version` (should show `10.0.x`)
 - [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — verify with `pwsh --version`; the `SqlServer` module is installed automatically by `setup.ps1 -Seed` on first run
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — install with `dotnet tool install -g dotnet-ef` and verify with `dotnet ef --version`; needed by `setup.ps1` and by manual step a below
+- [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — verify with `sqlcmd -?`; needed only by manual step c below, not by `setup.ps1`
 - SQL Server named instance `localhost\Dev` with Windows authentication — no Azure account, Azure CLI sign-in or Key Vault access is needed for development
 
 ### 1. Clone the Repository
@@ -48,7 +52,7 @@ Development runs against the SQL Server named instance `localhost\Dev`, database
 
 #### Setup script (recommended)
 
-From the repository root, in PowerShell 7.1+:
+From the repository root, in PowerShell 7.1+, with the `dotnet-ef` tool installed (see the Getting Started prerequisites above):
 
 ```powershell
 .\eng\dev\setup.ps1 -Seed
@@ -70,7 +74,7 @@ The script also takes `-Server` (default `localhost\Dev`) and `-Database` (defau
 
 #### Manual steps
 
-The same three steps by hand, from the repository root in PowerShell 7.1+.
+The same three steps by hand, from the repository root in PowerShell 7.1+. Step a needs the `dotnet-ef` tool and step c needs `sqlcmd`; step b needs only the .NET SDK.
 
 **a. Apply the migration**
 
