@@ -23,9 +23,13 @@ public class ProgramTests
 	public void Startup_WithEmptyKeyVaultConnectionStringAndSwitchUnset_ThrowsInvalidOperationException()
 	{
 		// Arrange
+		// Development turns the Key Vault switch off in its appsettings file, so the host runs as
+		// Production, where no configuration source sets the switch and Program.cs's default applies.
 		using var baseFactory = new WebApplicationFactory<Program>();
 		using var factory = baseFactory.WithWebHostBuilder(builder =>
-			builder.UseSetting("ConnectionStrings:KeyVault", string.Empty));
+			builder
+				.UseEnvironment("Production")
+				.UseSetting("ConnectionStrings:KeyVault", string.Empty));
 
 		// Act
 		var act = () =>
