@@ -15,7 +15,7 @@ DM Auth provides user identity management and enables external client applicatio
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`#Requires -Version 7.1`): the script generates the JWT signing key with `RSA.ExportRSAPrivateKeyPem`, a .NET 5 API, and PowerShell 7.1 is the first release built on .NET 5; the `SqlServer` module is installed automatically on first seeded run
+- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`#Requires -Version 7.1`): the script PEM-encodes the JWT signing key with `PemEncoding.Write`, a .NET 5 API, and PowerShell 7.1 is the first release built on .NET 5; the `SqlServer` module is installed automatically on first seeded run
 - SQL Server with a named instance `Dev` (`localhost\Dev`) reachable with Windows authentication
 - [Node.js 18+](https://nodejs.org/) (for the React SPA)
 
@@ -81,11 +81,13 @@ dotnet ef database update --project src/DMAuth.Infrastructure --startup-project 
 **b. Set the signing key** (skip this when `Jwt:RsaPrivateKeyPem` is already set)
 
 ```powershell
-$pem = [System.Security.Cryptography.RSA]::Create(2048).ExportRSAPrivateKeyPem()
+$rsa = [System.Security.Cryptography.RSA]::Create(2048)
+$pem = [string]::new([System.Security.Cryptography.PemEncoding]::Write('RSA PRIVATE KEY', $rsa.ExportRSAPrivateKey()))
+$rsa.Dispose()
 dotnet user-secrets set "Jwt:RsaPrivateKeyPem" $pem --project src/DMAuth.Web | Out-Null
 ```
 
-`Out-Null` discards the command's output, so nothing it prints reaches the console.
+`user-secrets set` prints only a confirmation naming the key, not its value; `Out-Null` discards that too.
 
 **c. Seed the database**
 
