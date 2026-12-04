@@ -1,0 +1,49 @@
+{
+  "id": "20261204-0008-local-sql-dev",
+  "name": "local-sql-dev",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Move DM Auth's local development onto the SQL Server named instance localhost\\Dev with Windows authentication, as DM Fitness does, so local work needs no Azure resource and the Azure dev database and kv-dmauth-dev vault can be retired by hand. appsettings.Development.json gets the localhost\\Dev connection string and KeyVault:Enabled false; Program.cs and production settings are unchanged. eng/dev/setup.ps1 is rewritten: #Requires 7.1, -Server/-Database/-Seed parameters, dotnet ef migration against localhost\\Dev, the JWT signing key ensured as a user secret and never printed, seeding only under -Seed. seed-data.sql becomes idempotent, docker-compose.yml is deleted, the README's three setup options become one localhost\\Dev path, and a new ADR-010 supersedes ADR-009. Eight backlog rows about local setup close at Gate 3. A human check runs setup, the API and the SPA and signs in.",
+  "branchType": "chore",
+  "integration": "pr",
+  "started": "2026-12-04T00:08:14Z",
+  "ended": "2026-12-04T20:44:23Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "2ec2bcca-a61b-439c-96b2-5a7510d13451",
+      "sir": "1.0.62",
+      "started": "2026-12-04T00:08:14Z",
+      "ended": "2026-12-04T00:12:52Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "94a8f155-d4ef-47e4-8aa9-a12dd5c61de1",
+      "sir": "1.0.62",
+      "started": "2026-12-04T00:17:26Z",
+      "ended": "2026-12-04T00:41:00Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "7a21be39-a0a1-4bf6-b63a-62682129247d",
+      "sir": "1.0.62",
+      "started": "2026-12-04T00:45:46Z",
+      "ended": "2026-12-04T01:18:23Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "95cbef73-586c-46aa-a5bb-caf9e3ba3126",
+      "sir": "1.0.62",
+      "started": "2026-12-04T17:44:08Z",
+      "ended": "2026-12-04T20:44:23Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 5, "escalationsRaised": 3, "reviewRounds": 1 },
+  "pushed": true
+}
