@@ -15,18 +15,21 @@ DM Auth provides user identity management and enables external client applicatio
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`??` operator); the `SqlServer` module is installed automatically on first run
-- [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) — for Key Vault secret access in development
+- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`#Requires -Version 7.1`): the script PEM-encodes the JWT signing key with `PemEncoding.Write`, a .NET 5 API, and PowerShell 7.1 is the first release built on .NET 5; the `SqlServer` module is installed automatically on first seeded run
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — the EF Core CLI tool, installed globally with `dotnet tool install -g dotnet-ef` (the repository has no local tool manifest); required by `setup.ps1` and by manual step a in [§ 3](#3-set-up-the-development-environment), which run `dotnet ef database update`
+- [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — required only by manual seed step c in [§ 3](#3-set-up-the-development-environment); `setup.ps1 -Seed` seeds through the `SqlServer` module's `Invoke-Sqlcmd` instead
+- SQL Server with a named instance `Dev` (`localhost\Dev`) reachable with Windows authentication
 - [Node.js 18+](https://nodejs.org/) (for the React SPA)
-- [Docker](https://www.docker.com/) (optional, for local SQL Server)
 
 ## Getting Started
 
 ### Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — verify with `dotnet --version` (should show `10.0.x`)
-- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — verify with `pwsh --version`; the `SqlServer` module is installed automatically by `setup.ps1` on first run
-- [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) — authenticate with `az login`
+- [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — verify with `pwsh --version`; the `SqlServer` module is installed automatically by `setup.ps1 -Seed` on first run
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — install with `dotnet tool install -g dotnet-ef` and verify with `dotnet ef --version`; needed by `setup.ps1` and by manual step a below
+- [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — verify with `sqlcmd -?`; needed only by manual step c below, not by `setup.ps1`
+- SQL Server named instance `localhost\Dev` with Windows authentication — no Azure account, Azure CLI sign-in or Key Vault access is needed for development
 
 ### 1. Clone the Repository
 
@@ -45,90 +48,60 @@ Expected: `Build succeeded. 0 Error(s)`
 
 ### 3. Set Up the Development Environment
 
-Choose one of three options based on your setup. Options A and B use the shared Azure dev database. Option C spins up a local SQL Server container — no Azure access required.
+Development runs against the SQL Server named instance `localhost\Dev`, database `DMAuth`, with Windows authentication, and needs no Azure resource. `appsettings.Development.json` sets `KeyVault:Enabled` to `false`, so the app reads no Key Vault in Development; the JWT signing key comes from .NET user secrets (`Jwt:RsaPrivateKeyPem` on `src/DMAuth.Web`).
 
-#### Option A — Setup script (recommended for team members)
+#### Setup script (recommended)
 
-The script verifies Azure CLI authentication, retrieves the DB connection string from Key Vault, applies the EF Core migration, and seeds the database.
+From the repository root, in PowerShell 7.1+, with the `dotnet-ef` tool installed (see the Getting Started prerequisites above):
 
 ```powershell
-.\eng\dev\setup.ps1 -VaultName "dmauth-dev"
+.\eng\dev\setup.ps1 -Seed
 ```
 
-#### Option B — Manual steps
+The script targets `localhost\Dev` / `DMAuth` with Windows authentication, using the connection string `Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True` for every database step. It runs three steps in order:
 
-**a. Verify Azure CLI authentication**
+1. **Migrate** — `dotnet ef database update` against that connection string; creates the database when it does not exist.
+2. **Signing key** — ensures the user secret `Jwt:RsaPrivateKeyPem` on `src/DMAuth.Web`. When none is set, it generates a 2048-bit RSA private key (PEM-encoded) and stores it; an existing value is left unchanged. The key is never written to the console.
+3. **Seed** — only when `-Seed` is passed: runs `eng/dev/seed-data.sql` through `Invoke-Sqlcmd`, installing the `SqlServer` module for the current user first when it is not available.
 
-```bash
-az login
-az account show
+To migrate and ensure the signing key without seeding, run it without `-Seed`:
+
+```powershell
+.\eng\dev\setup.ps1
 ```
 
-**b. Apply the migration**
+The script also takes `-Server` (default `localhost\Dev`) and `-Database` (default `DMAuth`).
 
-```bash
-CS=$(az keyvault secret show --vault-name dmauth-dev --name "ConnectionStrings--DmAuth" --query "value" -o tsv)
-dotnet ef database update \
-  --project src/DMAuth.Infrastructure \
-  --startup-project src/DMAuth.Web \
-  --connection "$CS"
+#### Manual steps
+
+The same three steps by hand, from the repository root in PowerShell 7.1+. Step a needs the `dotnet-ef` tool and step c needs `sqlcmd`; step b needs only the .NET SDK.
+
+**a. Apply the migration**
+
+```powershell
+dotnet ef database update --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web --connection "Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True"
 ```
+
+**b. Set the signing key** (skip this when `Jwt:RsaPrivateKeyPem` is already set)
+
+```powershell
+$rsa = [System.Security.Cryptography.RSA]::Create(2048)
+$pem = [string]::new([System.Security.Cryptography.PemEncoding]::Write('RSA PRIVATE KEY', $rsa.ExportRSAPrivateKey()))
+$rsa.Dispose()
+dotnet user-secrets set "Jwt:RsaPrivateKeyPem" $pem --project src/DMAuth.Web | Out-Null
+```
+
+`user-secrets set` prints only a confirmation naming the key, not its value; `Out-Null` discards that too.
 
 **c. Seed the database**
 
-```bash
-sqlcmd -S <server> -d DMAuth -E -i eng/dev/seed-data.sql
+```powershell
+sqlcmd -S localhost\Dev -d DMAuth -E -i eng/dev/seed-data.sql
 ```
 
-This inserts a test user (`test@example.com` / `testpassword123`) and a public test client (`test_client`).
+This inserts a test user (`test@example.com` / `testpassword123`) and a public test client (`dmauth_test_client`).
 
-#### Option C — Local Docker (no Azure access required)
-
-Use this if you don't have access to the dev Azure environment or want a fully isolated local database.
-
-**Prerequisites:** [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-
-**a. Start the SQL Server container**
-
-```bash
-SA_PASSWORD=YourStrong!Pass123 docker compose -f eng/dev/docker-compose.yml up -d
-```
-
-The container exposes SQL Server on `localhost,1433`. Data is persisted in the `dmauth-db-data` Docker volume across restarts.
-
-**b. Configure the connection string via user secrets**
-
-```bash
-cd src/DMAuth.Web
-dotnet user-secrets set "ConnectionStrings:DmAuthConnection" \
-  "Server=localhost,1433;Database=DMAuth;User Id=sa;Password=YourStrong!Pass123;TrustServerCertificate=True"
-```
-
-> Use the same password you passed to `SA_PASSWORD` above. The password must meet SQL Server complexity requirements: at least 8 characters, with uppercase, lowercase, digit, and special character.
-
-**c. Apply migrations**
-
-```bash
-dotnet ef database update \
-  --project src/DMAuth.Infrastructure \
-  --startup-project src/DMAuth.Web
-```
-
-**d. (Optional) Seed the database**
-
-```bash
-sqlcmd -S localhost,1433 -U sa -P YourStrong!Pass123 -d DMAuth -i eng/dev/seed-data.sql
-```
-
-**Teardown:**
-
-```bash
-# Stop but keep data
-docker compose -f eng/dev/docker-compose.yml down
-
-# Stop and wipe the database volume
-docker compose -f eng/dev/docker-compose.yml down -v
-```
+> The Azure dev SQL database and the `kv-dmauth-dev` vault are no longer used by development. Retiring them is a manual step outside this repository.
 
 ### 4. Start the API
 
@@ -152,8 +125,8 @@ dm-auth/
 │   └── architecture-decisions.md      # Architecture Decision Records (ADRs)
 ├── eng/
 │   └── dev/
-│       ├── docker-compose.yml         # Local SQL Server for contributors
-│       └── setup.ps1                  # Dev environment setup script
+│       ├── seed-data.sql              # Test user and client (run by setup.ps1 -Seed)
+│       └── setup.ps1                  # Dev environment setup script (localhost\Dev)
 ├── src/
 │   ├── DM-Auth.sln
 │   ├── DMAuth.Domain/                 # Entities, value objects, domain services, interfaces
@@ -315,9 +288,11 @@ DM Auth implements the Authorization Code flow with PKCE (RFC 7636):
 
 ## Configuration
 
-All sensitive secrets are stored in Azure Key Vault using the `--` double-dash naming convention, which maps directly onto the ASP.NET Core `IConfiguration` hierarchy (e.g. `ConnectionStrings--DmAuth` → `ConnectionStrings:DmAuth`).
+In production, all sensitive secrets are stored in Azure Key Vault using the `--` double-dash naming convention, which maps directly onto the ASP.NET Core `IConfiguration` hierarchy (e.g. `ConnectionStrings--DmAuth` → `ConnectionStrings:DmAuth`).
 
 ### Key Vault Secrets
+
+The table below is the production source of these values. Development does not read it: `appsettings.Development.json` sets `KeyVault:Enabled` to `false` and supplies the `localhost\Dev` connection string, and the signing key comes from user secrets (see [§ 3](#3-set-up-the-development-environment)).
 
 | Key Vault secret name | Maps to `IConfiguration` key | Description |
 |---|---|---|
@@ -327,7 +302,7 @@ All sensitive secrets are stored in Azure Key Vault using the `--` double-dash n
 
 ### Non-secret settings
 
-The only non-secret Key Vault setting is `KeyVault:VaultUri`, which tells the app where to find its vault. Set this in `appsettings.Development.json` per-environment and override it in production via an App Service Application Setting (`KeyVault__VaultUri`).
+Two non-secret settings control the vault. `KeyVault:Enabled` (default `true`) turns the Key Vault provider on; Development sets it to `false`. `ConnectionStrings:KeyVault` is the vault URI, which `Program.cs` reads with `GetConnectionString("KeyVault")` when the vault is enabled; in production set it via the App Service Application Setting `ConnectionStrings__KeyVault`.
 
 Non-sensitive settings kept in `appsettings.json`:
 
@@ -345,8 +320,11 @@ Non-sensitive settings kept in `appsettings.json`:
   "Cors": {
     "AllowedOrigins": []
   },
+  "ConnectionStrings": {
+    "KeyVault": ""
+  },
   "KeyVault": {
-    "VaultUri": ""
+    "Enabled": true
   }
 }
 ```
@@ -507,7 +485,7 @@ All secrets are sourced from Key Vault at startup via `DefaultAzureCredential` (
 
 | Variable | Description |
 |----------|-------------|
-| `KeyVault__VaultUri` | Production Key Vault URI (e.g. `https://dmauth-prod.vault.azure.net/`) |
+| `ConnectionStrings__KeyVault` | Production Key Vault URI (e.g. `https://dmauth-prod.vault.azure.net/`) |
 | `Jwt__Issuer` | Production issuer URL |
 | `Jwt__Audience` | Expected audience for access tokens |
 | `Cors__AllowedOrigins__0` | Production SPA URL |
