@@ -1,0 +1,32 @@
+{
+  "id": "20261205-0113-rate-limit-partition-key",
+  "name": "rate-limit-partition-key",
+  "scope": "small",
+  "branchType": "fix",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "criteria": [
+    "C1: With `RateLimiting:Login:PermitLimit` 1, a login from `::ffff:203.0.113.10` followed by one from `203.0.113.10` (set through `RemoteAddressStartupFilter`) gets 429 on the second request: an IPv4-mapped IPv6 address shares the partition of its IPv4 form.",
+    "C2: With `RateLimiting:Login:PermitLimit` 1, logins from `2001:db8:1:2::1` then `2001:db8:1:2::2` get 429 on the second request: two IPv6 addresses in one /64 share one partition.",
+    "C3: With `RateLimiting:Login:PermitLimit` 1, logins from `2001:db8:1:2::1` then `2001:db8:1:3::1` both get a status other than 429: IPv6 addresses in different /64 prefixes keep separate partitions.",
+    "C4: The partition key is computed in `GetPartitionKey` in `src/DMAuth.Web/Common/RateLimiting/RateLimiterOptionsExtensions.cs` only; a plain IPv4 address keeps its own partition and a null `RemoteIpAddress` keeps the shared `unknown` partition, and `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --filter FullyQualifiedName~DMAuth.Tests.Integration.RateLimiting` passes with every pre-existing test in that namespace unchanged.",
+    "C5: The C1 and C2 tests fail at the base commit 70251fe (red step) and pass after the change; the C3 test passes on both.",
+    "C6: `dotnet build src/DM-Auth.sln` succeeds with no warning in the two changed files, and every new or changed XML doc comment follows the two-tab `///\t\t` description convention of `.sir/disciplines/csharp-style.md`."
+  ],
+  "started": "2026-12-05T01:13:24Z",
+  "ended": "2026-12-05T01:24:22Z",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "cefe14b6-ba07-4ccc-937d-3ae20b40b44f",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-05T01:13:24Z",
+      "ended": "2026-12-05T01:24:22Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 2, "escalationsRaised": 0, "reviewRounds": 0 }
+}
