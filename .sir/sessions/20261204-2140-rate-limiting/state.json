@@ -1,0 +1,69 @@
+{
+  "session": "20261204-2140-rate-limiting",
+  "updatedAt": "2026-12-05T01:06:31Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261204-2140-rate-limiting",
+  "branch": "feat/rate-limiting",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 318 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 179 (DMAuth.Tests.Integration.dll)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "04ba0b78d0070da91540983d8e26dc2ff6edaac8", "model": "opus", "redispatches": 0, "revisionRounds": 0, "commit": "6b63ea65e51759f7f22da6fe56fa8731f223c8a6" },
+    { "id": "T2", "status": "done", "startRef": "6b63ea65e51759f7f22da6fe56fa8731f223c8a6", "model": "opus", "redispatches": 0, "revisionRounds": 0, "commit": "229b402842605c7944d566eb5f1ba80559ccb2af" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Which anonymous endpoints does the rate limiter cover?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Option 1: login, token, revoke and register (answered at Gate 1).",
+      "options": [
+        {
+          "summary": "Login, token, revoke and register",
+          "rationale": "All four are anonymous credential endpoints open to guessing or abuse; revoke and register share the exposure row 15 describes.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Web/Auth/AuthController.cs:407", "src/DMAuth.Web/Users/UserController.cs:35"] }
+        },
+        {
+          "summary": "Login and token only, as backlog row 15 words it",
+          "rationale": "Matches the audit row's literal scope.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "question": "Production runs on Linux App Service, where TLS ends at the platform's front end and no forwarded-headers middleware is registered. Does Connection.RemoteIpAddress hold the real client there, or the front end's address (which would make the per-IP login limit shared across users)?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "Option 1 (Gate 2): keep the Gate 1 decision (no forwarded-headers middleware); deferred: at Gate 3 add a backlog row to measure what production Connection.RemoteIpAddress holds behind App Service's front end before external clients integrate. Gate 3 D1 kept option 1, and the row was appended to .sir/backlog.md.",
+      "options": [
+        {
+          "summary": "Keep the Gate 1 decision; carry a backlog row to measure what production RemoteIpAddress holds before external clients integrate",
+          "rationale": "Ships the limiter as decided and turns the platform question into a measurement instead of a guess; whether the platform sets ASPNETCORE_FORWARDEDHEADERS_ENABLED itself could not be confirmed.",
+          "evidence": { "kind": "external", "sources": ["Microsoft Learn: Configure ASP.NET Core to work with proxy servers and load balancers", "Microsoft Learn: Configure an ASP.NET Core app for Azure App Service (Linux)"] }
+        },
+        {
+          "summary": "Set the App Service app setting ASPNETCORE_FORWARDEDHEADERS_ENABLED=true (deployment change, no code)",
+          "rationale": "Makes RemoteIpAddress the client address from X-Forwarded-For, but the flag trusts every proxy, so a client could spoof its partition.",
+          "evidence": { "kind": "external", "sources": ["Microsoft Learn: Configure ASP.NET Core to work with proxy servers and load balancers"] }
+        },
+        {
+          "summary": "Add UseForwardedHeaders in code, limited to X-Forwarded-For and the App Service networks",
+          "rationale": "The precise fix, but it reverses a Gate 1 decision and widens this session.",
+          "evidence": { "kind": "external", "sources": ["Microsoft Learn: Configure ASP.NET Core to work with proxy servers and load balancers"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 2, "reviewRounds": 0 }
+}
