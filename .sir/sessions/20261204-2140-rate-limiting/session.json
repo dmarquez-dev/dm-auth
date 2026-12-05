@@ -1,0 +1,49 @@
+{
+  "id": "20261204-2140-rate-limiting",
+  "name": "rate-limiting",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Add ASP.NET Core's built-in fixed-window rate limiter to the four anonymous credential endpoints: POST /api/users/login, POST /api/users/register, POST /connect/token and POST /connect/revoke. Each endpoint gets its own policy, partitioned by Connection.RemoteIpAddress, with a shared fallback partition for a null address and no forwarded-headers middleware. Defaults are login 10, register 10, token 30 and revoke 30 requests per 60 seconds, declared in appsettings.json and bound to a typed RateLimitingSettings class validated on start, so production can tune them. A rejected request is answered 429 with an empty body and a Retry-After header in whole seconds. UseRateLimiter runs after UseCors so the cross-origin SPA can read the 429. The integration test factory raises every limit so the existing suite never trips one, and new integration tests cover each endpoint's limit, Retry-After, the per-IP partition, the null-address fallback, an unthrottled endpoint, CORS on rejection, the declared defaults and start-up validation. Gate 3 deletes backlog row 15 (audit IW-005).",
+  "integration": "pr",
+  "branchType": "feat",
+  "started": "2026-12-04T21:40:37Z",
+  "ended": "2026-12-05T01:07:17Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "4e0aa696-6741-4ec4-a681-f805284f54b2",
+      "sir": "1.0.62",
+      "started": "2026-12-04T21:40:37Z",
+      "ended": "2026-12-04T21:44:24Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "18f9ed1d-c19e-4b52-8a1f-87f4def99f8d",
+      "sir": "1.0.62",
+      "started": "2026-12-04T21:45:34Z",
+      "ended": "2026-12-04T22:09:51Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "df051ae9-69a3-4c28-8046-072170497e8e",
+      "sir": "1.0.62",
+      "started": "2026-12-04T22:12:36Z",
+      "ended": "2026-12-04T22:45:37Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "dc8491ac-cb97-4758-97ba-3738c8bf72e1",
+      "sir": "1.0.62",
+      "started": "2026-12-05T00:52:12Z",
+      "ended": "2026-12-05T01:07:17Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 2, "reviewRounds": 0 },
+  "pushed": true
+}

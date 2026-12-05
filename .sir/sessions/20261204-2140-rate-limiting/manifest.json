@@ -1,0 +1,75 @@
+{
+  "session": "20261204-2140-rate-limiting",
+  "track": "standard",
+  "baseBranch": "main",
+  "createdAt": "2026-12-04T22:00:29Z",
+  "contracts": [
+    "contracts/rate-limiting.md",
+    "contracts/RateLimitingSettings.cs",
+    "contracts/FixedWindowPolicySettings.cs"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Register the per-IP fixed-window rate limiter on login, register, token and revoke, bound to start-validated settings",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Program.cs",
+        "src/DMAuth.Web/appsettings.json",
+        "src/DMAuth.Web/Common/Settings/RateLimitingSettings.cs",
+        "src/DMAuth.Web/Common/Settings/FixedWindowPolicySettings.cs",
+        "src/DMAuth.Web/Common/RateLimiting/**",
+        "src/DMAuth.Web/Users/UserController.cs",
+        "src/DMAuth.Web/Auth/AuthController.cs",
+        "tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "`dotnet build src/DM-Auth.sln`, run from the worktree root, prints `Build succeeded.` with `0 Warning(s)` and `0 Error(s)`.",
+        "Preserved, newly exercised: after the build above, `dotnet test src/DM-Auth.sln --no-build` reports 318 unit tests passed and 179 integration tests passed, 0 failed (base figures measured by the orchestrator at 04ba0b7), with every integration host now running the rate limiter at the IntegrationTestFactory limits of contract rate-limiting.md section 7. If the intermittent `/connect/token` failure recorded in backlog row 135 appears, the report names the failing test and quotes its output; the run is not repeated to hide it.",
+        "`RateLimitingSettings` and `FixedWindowPolicySettings` exist at `src/DMAuth.Web/Common/Settings/RateLimitingSettings.cs` and `src/DMAuth.Web/Common/Settings/FixedWindowPolicySettings.cs`, each declaring exactly the public members of the same-named contract file, one type per file named after the type (csharp-style.md, File organization), with no property initializer on `FixedWindowPolicySettings`. No second declaration exists: `grep -rn \"class RateLimitingSettings\\b\\|class FixedWindowPolicySettings\\b\" src tests --include=*.cs` prints exactly 2 lines, one per source-home file (0 at 04ba0b7). Control: `grep -rn \"class ClientSettings\\b\" src tests --include=*.cs` prints exactly 1 line (1 at 04ba0b7).",
+        "`RateLimitingSettings` is bound once with `AddOptions<RateLimitingSettings>().Bind(...).Validate(...).ValidateOnStart()` from the `RateLimiting` section, the validation accepting the settings only when all eight values are at least 1 (contract rate-limiting.md section 2). Encodes the backend discipline's Configuration rule: configuration is read once at startup into a typed shape and validated there, and a missing or malformed value fails startup, not the first request that needs it.",
+        "The rate limiter reads every limit from the bound `RateLimitingSettings` (through `IOptions<RateLimitingSettings>` or the bound instance), never from `IConfiguration` directly, so a value a test host supplies with `UseSetting` is the value enforced (contract section 2, last bullet).",
+        "`src/DMAuth.Web/appsettings.json` declares a `RateLimiting` section holding exactly the eight keys and default values of contract rate-limiting.md section 1 (Login 10/60, Register 10/60, Token 30/60, Revoke 30/60), and every key the file held at 04ba0b7 keeps its value.",
+        "Each of `POST /api/users/login`, `POST /api/users/register`, `POST /connect/token` and `POST /connect/revoke` is limited by its own named policy built from its own settings property (Login, Register, Token, Revoke), as a fixed window with `QueueLimit` 0; no `GlobalLimiter` is set and no other endpoint carries a policy (contract section 3).",
+        "The partition key is `HttpContext.Connection.RemoteIpAddress` in its `ToString()` form, and a request whose `RemoteIpAddress` is null falls into one shared fallback partition per policy without throwing and without bypassing the limit (contract section 4).",
+        "Preserved by design (Gate 1 decision: no forwarded-headers middleware): `grep -rn \"ForwardedHeaders\" src --include=*.cs` prints nothing (0 at 04ba0b7). Control: `grep -c \"UseCors\" src/DMAuth.Web/Program.cs` prints 1 (1 at 04ba0b7).",
+        "A rejected request is answered with status 429 through `RateLimiterOptions.RejectionStatusCode`, an empty body, and a `Retry-After` header holding the lease's `MetadataName.RetryAfter` as whole delta-seconds rounded up, minimum 1, invariant-culture digits only (contract section 5).",
+        "`app.UseRateLimiter()` runs after `app.UseCors(\"AllowSpa\")` and before `app.UseAuthentication()` in `src/DMAuth.Web/Program.cs` (contract section 6).",
+        "`tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs` sets `RateLimiting:Login:PermitLimit`, `RateLimiting:Register:PermitLimit`, `RateLimiting:Token:PermitLimit` and `RateLimiting:Revoke:PermitLimit` to `1000000` with `builder.UseSetting`, and its two existing `UseSetting` calls (`KeyVault:Enabled`, `Client:BaseUrl`) keep their values (contract section 7).",
+        "Every public type and member T1 adds carries an XML documentation comment whose description sits on its own line indented two tabs after `///`, in complete sentences ending with a period (csharp-style.md, XML documentation comments).",
+        "Every lambda parameter T1 writes has a descriptive name, never a single letter, and every chained call in T1's registration code sits on its own line indented one level (csharp-style.md, Naming and Lambdas, expression bodies and chaining).",
+        "No file T1 writes cites a path under `.sir/`: `grep -rn \"\\.sir/\" src/DMAuth.Web/Program.cs src/DMAuth.Web/appsettings.json src/DMAuth.Web/Common/Settings src/DMAuth.Web/Common/RateLimiting src/DMAuth.Web/Users/UserController.cs src/DMAuth.Web/Auth/AuthController.cs tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs` prints nothing, neither a match nor a `No such file or directory` error; if T1 creates no file under `src/DMAuth.Web/Common/RateLimiting`, that path is left out of the command and the report says so (sir-contracts, Lifetime)."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Integration tests for the limits, the Retry-After header, the partition key, configuration, and an unthrottled endpoint",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/RateLimiting/**"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "Login limit. A test on its own host, derived from `IntegrationTestFactory` with only `RateLimiting:Login:PermitLimit` set to 2 and `RateLimiting:Login:WindowSeconds` set to 3600, sends three `POST /api/users/login` requests from one client: the first two are not 429 and the third is 429. Reviewer-reproduced: remove the rate-limiting policy from `LoginAsync` in `src/DMAuth.Web/Users/UserController.cs` (T1's file), run this test alone and observe it fail, revert, and read the site back.",
+        "Register limit. The same shape as the login test for `POST /api/users/register`, lowering only the `Register` keys (PermitLimit 2, WindowSeconds 3600): the third request is 429 and the first two are not. Reviewer-reproduced: remove the rate-limiting policy from `RegisterAsync` in `src/DMAuth.Web/Users/UserController.cs`, run this test alone and observe it fail, revert, and read the site back.",
+        "Token limit. The same shape for `POST /connect/token`, lowering only the `Token` keys (PermitLimit 2, WindowSeconds 3600), each request sent with content type `application/x-www-form-urlencoded` because the action carries `[Consumes(\"application/x-www-form-urlencoded\")]` (`src/DMAuth.Web/Auth/AuthController.cs:324` at 04ba0b7): the third request is 429 and the first two are not. Reviewer-reproduced: remove the rate-limiting policy from `TokenAsync` in `src/DMAuth.Web/Auth/AuthController.cs`, run this test alone and observe it fail, revert, and read the site back.",
+        "Revoke limit. The same shape for `POST /connect/revoke`, lowering only the `Revoke` keys (PermitLimit 2, WindowSeconds 3600), each request form-urlencoded (`[Consumes]` at `src/DMAuth.Web/Auth/AuthController.cs:408` at 04ba0b7): the third request is 429 and the first two are not. Reviewer-reproduced: remove the rate-limiting policy from `RevokeTokenAsync` in `src/DMAuth.Web/Auth/AuthController.cs`, run this test alone and observe it fail, revert, and read the site back.",
+        "Retry-After. A test whose login request is answered 429 (Login PermitLimit 1, WindowSeconds 3600) asserts the response carries exactly one `Retry-After` value that parses with `int.Parse(value, CultureInfo.InvariantCulture)` to an integer from 1 to 3600 inclusive. Reviewer-reproduced: delete the statement that sets `Retry-After` in T1's rejection callback, run this test alone and observe it fail, revert, and read the site back.",
+        "Per-IP partition. A test host whose test-side startup filter (in a T2 file) sets `HttpContext.Connection.RemoteIpAddress` per request, with Login PermitLimit 1 and WindowSeconds 3600, shows: client address 203.0.113.10's first login is not 429 and its second is 429, and then client address 203.0.113.20's first login is not 429. Reviewer-reproduced: make T1's partition key a constant string for every request, run this test alone and observe it fail, revert, and read the site back.",
+        "Null-address fallback. With the test-side startup filter setting `RemoteIpAddress` to null and Login PermitLimit 1, WindowSeconds 3600, the first login is neither 429 nor 500 and the second is 429. Reviewer-reproduced: change T1's partitioner so a null address gets `RateLimitPartition.GetNoLimiter`, run this test alone and observe it fail, revert, and read the site back.",
+        "Unthrottled endpoint. On a host with all four PermitLimit keys set to 1 and all four WindowSeconds to 3600, after one client's second login has been answered 429, five consecutive `GET /.well-known/openid-configuration` requests from the same client are each answered 200. Reviewer-reproduced: in T1's `src/DMAuth.Web/Program.cs`, apply the login policy to every controller with `app.MapControllers().RequireRateLimiting(...)`, run this test alone and observe it fail, revert, and read the site back.",
+        "CORS on rejection. A login answered 429 (Login PermitLimit 1, WindowSeconds 3600) to a request carrying `Origin: http://localhost:5173` carries `Access-Control-Allow-Origin: http://localhost:5173`; that origin is allowed in `src/DMAuth.Web/appsettings.Development.json:18` (at 04ba0b7), which test hosts load because they run in Development (`.sir/lessons.md:21`). Reviewer-reproduced: move `app.UseRateLimiter()` before `app.UseCors(\"AllowSpa\")` in `src/DMAuth.Web/Program.cs`, run this test alone and observe it fail, revert, and read the site back.",
+        "Declared defaults. A test on a host that loads `appsettings.json` and `appsettings.Development.json` and sets no `RateLimiting` key from any test source (so not a host derived from `IntegrationTestFactory`, whose section-7 overrides would mask the files, per `.sir/lessons.md:10`; the host may turn Key Vault off and replace services such as the database exactly as `IntegrationTestFactory` does) resolves `IOptions<RateLimitingSettings>` to Login 10/60, Register 10/60, Token 30/60 and Revoke 30/60 (PermitLimit/WindowSeconds). Reviewer-reproduced: change `RateLimiting:Token:PermitLimit` in `src/DMAuth.Web/appsettings.json` to 31, run this test alone and observe it fail, revert, and read the site back.",
+        "Start-up validation. A `[Theory]` with one row for each of the eight keys in contract rate-limiting.md section 1 sets that key to 0 on a host derived from `IntegrationTestFactory`, and `CreateClient()` throws `OptionsValidationException` for every row; its eight rows are reported. Reviewer-reproduced: drop the `WindowSeconds` comparison from T1's `Validate` predicate, run this theory alone and observe its four `WindowSeconds` rows fail, revert, and read the site back.",
+        "Normal host. A test resolves `IOptions<RateLimitingSettings>` from an `IntegrationTestFactory` host and asserts each of the four `PermitLimit` values is 1000000. Reviewer-reproduced: delete the `RateLimiting:Token:PermitLimit` `UseSetting` call in `tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs`, run this test alone and observe it fail, revert, and read the site back.",
+        "`dotnet build src/DM-Auth.sln` prints `Build succeeded.` with `0 Warning(s)` and `0 Error(s)`, and then `dotnet test src/DM-Auth.sln --no-build` reports 318 unit tests passed and 179 plus the count T2 adds integration tests passed, 0 failed; the report quotes both totals from the test output. A failure of the intermittent `/connect/token` test of backlog row 135 is reported by name with its output, not hidden by a re-run.",
+        "Isolation and determinism (test discipline, Isolation and Determinism): every test that expects a 429 builds its own host and disposes it, and every policy such a test lowers also sets its `WindowSeconds` to 3600 so no window boundary falls inside a test (the start-up validation theory sends no request and is not bound by the 3600 rule); and `grep -rn \"Task.Delay\\|Thread.Sleep\" tests/DMAuth.Tests.Integration/RateLimiting` prints nothing. Control: `grep -rln \"\\[Fact\\]\\|\\[Theory\\]\" tests/DMAuth.Tests.Integration/RateLimiting` prints at least one file.",
+        "Every test method in `tests/DMAuth.Tests.Integration/RateLimiting` is named `MethodName_Scenario_ExpectedResult`, lays its body out under `// Arrange`, `// Act` and `// Assert` comments in that order, and asserts with FluentAssertions only: `grep -rn \"Assert\\.\" tests/DMAuth.Tests.Integration/RateLimiting` prints nothing (dotnet-tests.md, Naming, Structure and Assertions).",
+        "No file T2 writes cites a path under `.sir/`: `grep -rn \"\\.sir/\" tests/DMAuth.Tests.Integration/RateLimiting` prints nothing (sir-contracts, Lifetime)."
+      ]
+    }
+  ]
+}

@@ -6,10 +6,12 @@ using DMAuth.Application.Common.Settings;
 using DMAuth.Infrastructure;
 using DMAuth.Web.Common.CurrentUser;
 using DMAuth.Web.Common.Middleware;
+using DMAuth.Web.Common.RateLimiting;
 using DMAuth.Web.Common.Settings;
 using DMAuth.Web.Common.SigningKey;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -103,6 +105,44 @@ builder.Services
 	.ValidateOnStart();
 builder.Services.AddSingleton(provider =>
 	provider.GetRequiredService<IOptions<ClientSettings>>().Value);
+
+// Bind the rate limits once and fail startup when any permit limit or window is below 1.
+builder.Services
+	.AddOptions<RateLimitingSettings>()
+	.Bind(builder.Configuration.GetSection(RateLimitingSettings.SectionName))
+	.Validate(
+		settings =>
+			new[] { settings.Login, settings.Register, settings.Token, settings.Revoke }
+				.All(policySettings =>
+					policySettings.PermitLimit >= 1
+						&& policySettings.WindowSeconds >= 1),
+		"RateLimiting: every PermitLimit and WindowSeconds must be at least 1.")
+	.ValidateOnStart();
+
+// Limit the anonymous credential endpoints per client IP. Each endpoint opts into its own
+// policy with [EnableRateLimiting]; there is no global limiter.
+builder.Services.AddRateLimiter(options =>
+	options.RejectWithRetryAfter());
+builder.Services
+	.AddOptions<RateLimiterOptions>()
+	.Configure<IOptions<RateLimitingSettings>>((options, rateLimitingOptions) =>
+	{
+		var rateLimitingSettings = rateLimitingOptions.Value;
+
+		options
+			.AddIpFixedWindowPolicy(
+				RateLimitingPolicyNames.Login,
+				rateLimitingSettings.Login)
+			.AddIpFixedWindowPolicy(
+				RateLimitingPolicyNames.Register,
+				rateLimitingSettings.Register)
+			.AddIpFixedWindowPolicy(
+				RateLimitingPolicyNames.Token,
+				rateLimitingSettings.Token)
+			.AddIpFixedWindowPolicy(
+				RateLimitingPolicyNames.Revoke,
+				rateLimitingSettings.Revoke);
+	});
 
 // Add controllers
 builder.Services.AddControllers()
@@ -209,6 +249,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseCors("AllowSpa");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
