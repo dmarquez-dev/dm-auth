@@ -145,6 +145,47 @@ public class AuthorizeHandlerTests
 		result.Value.RedirectUri.Should().Be("https://example.com/callback");
 	}
 
+	[Fact]
+	public async Task Handle_WithLowercaseScopeAndUppercaseAllowedScope_ReturnsSuccess()
+	{
+		// Arrange
+		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(CreateActiveClient(["OpenID"]));
+
+		var command = ValidCommand() with { Scope = "openid" };
+
+		// Act
+		var result = await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task Handle_WithUppercaseScopeAndLowercaseAllowedScope_ReturnsSuccess()
+	{
+		// Arrange
+		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(CreateActiveClient(["openid"]));
+
+		var command = ValidCommand() with { Scope = "OpenID" };
+
+		// Act
+		var result = await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	private static Client CreateActiveClient(List<string> allowedScopes) =>
+		new(
+			"dmauth_test_client",
+			"Test Client",
+			ClientType.Public,
+			Guid.NewGuid(),
+			["https://example.com/callback"],
+			allowedScopes);
+
 	private static Client CreateActiveClient() =>
 		new(
 			"dmauth_test_client",

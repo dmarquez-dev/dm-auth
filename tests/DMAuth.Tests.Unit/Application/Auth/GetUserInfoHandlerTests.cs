@@ -116,4 +116,42 @@ public class GetUserInfoHandlerTests
 		result.Value.Email.Should().Be(TestUser.Email.Value);
 		result.Value.EmailVerified.Should().Be(TestUser.EmailVerified);
 	}
+
+	[Fact]
+	public async Task Handle_WithProfileScopeInDifferentCase_ReturnsProfileClaims()
+	{
+		// Arrange
+		_userRepository
+			.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(TestUser);
+
+		var query = new GetUserInfoQuery(TestUser.Id, "openid Profile");
+
+		// Act
+		var result = await _handler.Handle(query, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+		result.Value!.Name.Should().Be(TestUser.DisplayName);
+		result.Value.PreferredUsername.Should().Be(TestUser.Username);
+	}
+
+	[Fact]
+	public async Task Handle_WithEmailScopeInDifferentCase_ReturnsEmailClaims()
+	{
+		// Arrange
+		_userRepository
+			.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(TestUser);
+
+		var query = new GetUserInfoQuery(TestUser.Id, "openid Email");
+
+		// Act
+		var result = await _handler.Handle(query, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+		result.Value!.Email.Should().Be(TestUser.Email.Value);
+		result.Value.EmailVerified.Should().Be(TestUser.EmailVerified);
+	}
 }

@@ -2,6 +2,7 @@ using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Results;
 using DMAuth.Domain.Interfaces;
 using DMAuth.Domain.Policies;
+using DMAuth.Domain.ValueObjects;
 using MediatR;
 
 namespace DMAuth.Application.Features.Clients.UpdateRegistration;
@@ -52,10 +53,15 @@ public sealed class UpdateClientRegistrationHandler(
 			}
 		}
 
+		var allowedScopes = request.AllowedScopes
+			.Select(scope =>
+				new Scope(scope).Value)
+			.ToList();
+
 		client.UpdateRegistration(
 			request.ClientName,
 			request.RedirectUris,
-			request.AllowedScopes);
+			allowedScopes);
 
 		await unitOfWork.SaveChangesAsync(cancellationToken);
 

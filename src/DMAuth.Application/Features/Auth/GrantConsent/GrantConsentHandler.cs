@@ -53,7 +53,7 @@ public sealed class GrantConsentHandler(
 
 		var unrecognizedScopes = request.GrantedScopes
 			.Where(grantedScope =>
-				!client.AllowedScopes.Contains(grantedScope))
+				!client.AllowedScopes.Contains(grantedScope, Scope.Comparer))
 			.ToList();
 
 		if (unrecognizedScopes.Count > 0)
@@ -77,7 +77,7 @@ public sealed class GrantConsentHandler(
 		{
 			var alreadyGranted = existingConsent.GrantedScopes
 				.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-				.ToHashSet();
+				.ToHashSet(Scope.Comparer);
 
 			var allScopesCovered = request.GrantedScopes
 				.All(scope => alreadyGranted.Contains(scope));

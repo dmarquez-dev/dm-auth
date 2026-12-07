@@ -61,6 +61,14 @@ public class ScopeTests
 	}
 
 	[Fact]
+	public void Comparer_WithSameScopeDifferentCase_ReturnsEqual()
+	{
+		var areEqual = Scope.Comparer.Equals("OpenID", "openid");
+
+		areEqual.Should().BeTrue();
+	}
+
+	[Fact]
 	public void TwoScopes_WithDifferentValues_AreNotEqual()
 	{
 		var first = new Scope("openid");

@@ -1,5 +1,6 @@
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Results;
+using DMAuth.Application.Common.Settings;
 using DMAuth.Application.Features.Clients.Register;
 using DMAuth.Domain.Entities.Client;
 using DMAuth.Domain.Enums;
@@ -21,7 +22,7 @@ public class RegisterClientHandlerTests
 
 	public RegisterClientHandlerTests()
 	{
-		_handler = new RegisterClientHandler(_clientRepository, _passwordHasher, _unitOfWork);
+		_handler = new RegisterClientHandler(_clientRepository, _passwordHasher, _unitOfWork, new OAuthSettings());
 
 		_clientRepository.ExistsByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(false);
@@ -102,6 +103,21 @@ public class RegisterClientHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_WithConfiguredClientIdPrefix_ReturnsClientIdWithConfiguredPrefix()
+	{
+		var handler = new RegisterClientHandler(
+			_clientRepository,
+			_passwordHasher,
+			_unitOfWork,
+			new OAuthSettings { ClientIdPrefix = "acme_" });
+
+		var result = await handler.Handle(CreatePublicClientCommand(), TestCancellationToken);
+
+		result.IsSuccess.Should().BeTrue();
+		result.Value!.OAuthClientId.Should().StartWith("acme_");
+	}
+
+	[Fact]
 	public async Task Handle_WithValidRequest_AddsClientToRepository()
 	{
 		var command = CreatePublicClientCommand();
@@ -109,6 +125,26 @@ public class RegisterClientHandlerTests
 		await _handler.Handle(command, TestCancellationToken);
 
 		_clientRepository.Received(1).Add(Arg.Any<Client>());
+	}
+
+	[Fact]
+	public async Task Handle_WithMixedCaseScopes_AddsClientWithLowercaseScopes()
+	{
+		Client? addedClient = null;
+		_clientRepository.Add(Arg.Do<Client>(client =>
+			addedClient = client));
+
+		var command = new RegisterClientCommand(
+			Guid.NewGuid(),
+			"Test Client",
+			ClientType.Public,
+			["https://example.com/callback"],
+			["OpenID", "Email"]);
+
+		await _handler.Handle(command, TestCancellationToken);
+
+		addedClient.Should().NotBeNull();
+		addedClient!.AllowedScopes.Should().Equal("openid", "email");
 	}
 
 	[Fact]

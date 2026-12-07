@@ -546,6 +546,99 @@ public class ExchangeTokenHandlerTests
 		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
+	[Fact]
+	public async Task Handle_WhenOpenIdScopeGrantedInDifferentCase_GeneratesIdToken()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "OpenID");
+		SetupUser();
+
+		_tokenService.GenerateIdToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<DateTimeOffset>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<bool?>())
+			.Returns("id_token");
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		_tokenService.Received(1).GenerateIdToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<DateTimeOffset>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<bool?>());
+		result.IsSuccess.Should().BeTrue();
+		result.Value!.IdToken.Should().NotBeNull();
+	}
+
+	[Fact]
+	public async Task Handle_WhenProfileAndEmailScopesGrantedInDifferentCase_PassesNameAndEmailToIdToken()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "openid Profile Email");
+		SetupUser();
+
+		_tokenService.GenerateIdToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<DateTimeOffset>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<bool?>())
+			.Returns("id_token");
+
+		// Act
+		await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		_tokenService.Received(1).GenerateIdToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<DateTimeOffset>(),
+			Arg.Any<string?>(),
+			"Test User",
+			"user@example.com",
+			Arg.Any<bool?>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenOfflineAccessScopeGrantedInDifferentCase_AddsRefreshTokenAndReturnsIt()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode(scopes: "openid Offline_Access");
+		SetupUser();
+
+		_tokenService.GenerateIdToken(
+			Arg.Any<Guid>(),
+			Arg.Any<string>(),
+			Arg.Any<DateTimeOffset>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<string?>(),
+			Arg.Any<bool?>())
+			.Returns("id_token");
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+		result.Value!.RefreshToken.Should().Be("plain_refresh_token");
+		_refreshTokenRepository.Received(1).Add(Arg.Any<RefreshToken>());
+	}
+
 	private void SetupInactiveUser()
 	{
 		var user = CreateUser();

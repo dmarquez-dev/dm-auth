@@ -1,6 +1,7 @@
 using DMAuth.Application.Common.Results;
 using DMAuth.Domain.Interfaces;
 using DMAuth.Domain.Policies;
+using DMAuth.Domain.ValueObjects;
 using MediatR;
 
 namespace DMAuth.Application.Features.Auth.Authorize;
@@ -51,7 +52,7 @@ public sealed class AuthorizeHandler(
 
 		var unrecognizedScopes = requestedScopes
 			.Where(requestedScope =>
-				!client.AllowedScopes.Contains(requestedScope))
+				!client.AllowedScopes.Contains(requestedScope, Scope.Comparer))
 			.ToList();
 
 		if (unrecognizedScopes.Count > 0)

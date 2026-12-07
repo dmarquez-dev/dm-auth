@@ -107,6 +107,26 @@ public class UpdateClientRegistrationHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_WithMixedCaseScope_StoresLowercaseScope()
+	{
+		var ownerId = Guid.NewGuid();
+		var client = CreateClient(ownerId);
+		_clientRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(client);
+
+		var command = new UpdateClientRegistrationCommand(
+			Guid.NewGuid(),
+			ownerId,
+			"Updated Client",
+			["https://example.com/callback"],
+			["OpenID"]);
+
+		await _handler.Handle(command, TestCancellationToken);
+
+		client.AllowedScopes.Should().Equal("openid");
+	}
+
+	[Fact]
 	public async Task Handle_WithValidRequest_SavesChanges()
 	{
 		var ownerId = Guid.NewGuid();
