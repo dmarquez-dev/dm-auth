@@ -1,0 +1,56 @@
+{
+  "id": "20261207-1907-swa-security-headers",
+  "name": "swa-security-headers",
+  "scope": "small",
+  "branchType": "fix",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "criteria": [
+    "C1: `src/DMAuth.Client/staticwebapp.config.json` has a top-level `globalHeaders` object whose `Content-Security-Policy` value is exactly `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://app-dmauth-api.azurewebsites.net; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`, with no `form-action` directive (E1).",
+    "C2: The same `globalHeaders` object sets `X-Frame-Options` to `DENY`, `X-Content-Type-Options` to `nosniff` and `Referrer-Policy` to `strict-origin-when-cross-origin`, and no other header.",
+    "C3: The file parses as JSON (`node -e \"JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))\" src/DMAuth.Client/staticwebapp.config.json` exits 0), its `navigationFallback` object is unchanged from base 043b367, and no other file changes.",
+    "C4: `npm --prefix src/DMAuth.Client run build` succeeds, the built `src/DMAuth.Client/dist/index.html` holds no inline `<script>` (every `<script>` has a `src`), no `<style>` element and no `style=` attribute, and no `url(...)` or `@import` in a built CSS file under `dist/assets/` names an absolute `http(s)://` URL (the Tailwind licence comment's `https://tailwindcss.com` is a comment, not a load), so the C1 policy blocks nothing the built app loads."
+  ],
+  "started": "2026-12-07T19:07:46Z",
+  "ended": "2026-12-07T19:51:58Z",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "9716361c-ea0c-4a0d-8379-7a71a460acea",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-07T19:07:46Z",
+      "ended": "2026-12-07T19:51:58Z",
+      "outcome": "complete"
+    }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How strict should the SPA's Content-Security-Policy be on its first deploy?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Enforce the full policy (option 1, recommended): self-only resources, the API origin in connect-src, frame-ancestors 'none', no form-action.",
+      "options": [
+        {
+          "summary": "Enforce a full policy: default-src 'self', connect-src 'self' plus the API origin, img-src 'self' data:, object-src 'none', base-uri 'self', frame-ancestors 'none', and no form-action directive.",
+          "rationale": "The client source has no inline style attribute, no inline script in index.html and no third-party origin, so a self-only policy should load the app unchanged; form-action is left out because the consent Allow and Deny forms post to the API, which redirects to each client's own redirect URI, and Chrome applies form-action to that redirect.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Client/index.html", "src/DMAuth.Client/src/pages/ConsentPage.tsx", ".github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml"] }
+        },
+        {
+          "summary": "Enforce only frame-ancestors 'none' (plus X-Frame-Options DENY, nosniff and Referrer-Policy) and leave the resource directives out.",
+          "rationale": "Closes the clickjacking half of FE-005 with no chance of breaking script, style or API loading, but gives no defence in depth against script injection.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Enforce frame-ancestors 'none' and send the resource directives as Content-Security-Policy-Report-Only for one deploy before enforcing them.",
+          "rationale": "Lets the console show violations in production before anything is blocked, at the cost of a second change to enforce it.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "metrics": { "userInteractions": 5, "escalationsRaised": 1, "reviewRounds": 0 }
+}
