@@ -1,0 +1,34 @@
+{
+  "session": "20261205-0132-client-registration-consistency",
+  "updatedAt": "2026-12-07T18:49:48Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261205-0132-client-registration-consistency",
+  "branch": "fix/client-registration-consistency",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 318 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 201 (DMAuth.Tests.Integration.dll)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "95f35be", "model": "opus", "revisionRounds": 0, "commit": "8882a75" },
+    { "id": "T2", "status": "done", "startRef": "8882a75", "model": "opus", "revisionRounds": 0, "commit": "b2cf66c" },
+    { "id": "T3", "status": "done", "startRef": "b2cf66c", "model": "opus", "revisionRounds": 0, "commit": "0c9d338" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Registrations already stored with a non-lowercase allowed scope: how are they handled once new registrations store lowercase?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Normalize at compare (Recommended): both sides are normalized at comparison time; no data change and no migration."
+    }
+  ],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 }
+}

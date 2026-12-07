@@ -1,0 +1,88 @@
+{
+  "session": "20261205-0132-client-registration-consistency",
+  "createdAt": "2026-12-05T01:50:28Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": ["contracts/scope-matching.md"],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Registration stores the configured client id prefix and lowercase scopes; declare Scope.Comparer",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Domain/ValueObjects/Scope.cs",
+        "src/DMAuth.Application/Features/Clients/Register/RegisterClientHandler.cs",
+        "src/DMAuth.Application/Features/Clients/UpdateRegistration/UpdateClientRegistrationHandler.cs",
+        "tests/DMAuth.Tests.Unit/Domain/ValueObjects/ScopeTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Clients/RegisterClientHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Clients/UpdateClientRegistrationHandlerTests.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "C1 (D1). RegisterClientHandler builds every candidate client id as the injected OAuthSettings.ClientIdPrefix followed by the existing 16-byte Base64Url suffix. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Clients/RegisterClientHandlerTests.cs constructs the handler with `new OAuthSettings { ClientIdPrefix = \"acme_\" }` and asserts the returned RegisterClientResponse.OAuthClientId starts with `acme_`. It is a handler unit test on purpose, not a WebApplicationFactory host: src/DMAuth.Web/appsettings.json:19 sets the same `dmauth_` as the code default (OAuthSettings.cs:12), so a hosted test could not tell the two apart (project lessons of 2026-11-25 and 2026-12-04). Shown able to fail by injection: put the literal `\"dmauth_\"` back in place of the prefix read at the id-building line of RegisterClientHandler.cs, run `dotnet test tests/DMAuth.Tests.Unit --filter FullyQualifiedName~RegisterClientHandlerTests`, report the failure, revert, and report the revert read-back.",
+        "C2 (D1, backend discipline 'Inject dependencies through the constructor' and 'Use a primary constructor wherever the type supports one'; Gate 1 decision DA-006). RegisterClientHandler receives `OAuthSettings` as a primary-constructor parameter, the way AuthorizeValidator.cs:18 receives it; it reads no IOptions<OAuthSettings>, IConfiguration or service locator. The eight validators that read ClientIdPrefix are not modified (they are outside this task's owns).",
+        "C3 (D2). Registering a client with AllowedScopes [\"OpenID\", \"Email\"] passes a Client whose AllowedScopes equal exactly [\"openid\", \"email\"] to IClientRepository.Add. Evidence: a new unit test in RegisterClientHandlerTests.cs that captures the added Client; shown red at startRef (written before the handler change, run, failure reported) or by injection (store the raw request value instead of the Scope value, run the RegisterClientHandlerTests filter, report the failure, revert, read back).",
+        "C4 (D3). Updating a client registration with AllowedScopes [\"OpenID\"] leaves the client's AllowedScopes equal exactly to [\"openid\"]. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Clients/UpdateClientRegistrationHandlerTests.cs; shown red at startRef or by injection, as C3, with `--filter FullyQualifiedName~UpdateClientRegistrationHandlerTests`.",
+        "C5 (D4; Gate 1 decision DA-007: store each allowed scope as `new Scope(value).Value`). `grep -c \"new Scope(\" src/DMAuth.Application/Features/Clients/Register/RegisterClientHandler.cs` and `grep -c \"new Scope(\" src/DMAuth.Application/Features/Clients/UpdateRegistration/UpdateClientRegistrationHandler.cs` each print 1 or more (both print 0 at 95f35be), so `grep -rn \"new Scope(\" src/DMAuth.Application` prints at least one line (it prints nothing and exits 1 at 95f35be). Control that must not change: `grep -rn \"new Scope(\" src/DMAuth.Domain src/DMAuth.Infrastructure src/DMAuth.Web` prints nothing, as at 95f35be.",
+        "C6 (backend discipline 'Never throw for user validation errors... return a failed result' and 'Command validators call the policy directly to surface field errors before the value object is constructed'). Preserved: a non-compliant allowed scope still returns a failed result with ResultError.Invalid from both handlers, and no DomainException escapes. Evidence: the existing tests Handle_WhenScopeIsInvalid_ReturnsInvalid in RegisterClientHandlerTests.cs and in UpdateClientRegistrationHandlerTests.cs pass with their assertions unchanged (their arrange may change only to supply the new constructor argument).",
+        "C7 (contract contracts/scope-matching.md, Declaration). Scope.cs declares `public static StringComparer Comparer { get; }` whose value is StringComparer.OrdinalIgnoreCase, with an XML documentation comment whose descriptions sit two tabs after `///` in complete sentences (C# style discipline, XML documentation comments). Evidence: a new test in tests/DMAuth.Tests.Unit/Domain/ValueObjects/ScopeTests.cs asserts `Scope.Comparer.Equals(\"OpenID\", \"openid\")` is true; shown able to fail by injecting `System.StringComparer.Ordinal` as the property's value, running `dotnet test tests/DMAuth.Tests.Unit --filter FullyQualifiedName~ScopeTests`, reporting the failure, reverting and reading back.",
+        "C8 (.NET tests discipline, Naming and Assertions). Every test this task adds is named MethodName_Scenario_ExpectedResult and asserts with FluentAssertions only (no xUnit Assert.*); substitutes are NSubstitute.",
+        "C9 (D9). This task changes only files in its owns list: no file under src/DMAuth.Infrastructure/Migrations, and no *Command.cs, *Query.cs, *Request.cs or *Response.cs file under src/DMAuth.Web or src/DMAuth.Application/Features; RegisterClientCommand and RegisterClientResponse keep their shapes. Evidence: the task report's file list.",
+        "C10 (D10, at this task's end state). `dotnet build src/DM-Auth.sln` reports 0 Warning(s) and 0 Error(s), and `dotnet test src/DM-Auth.sln --no-build` exits 0; the report quotes both summaries with the unit and integration pass counts."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Every scope comparison in the flow handlers matches through Scope.Comparer",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Application/Features/Auth/Authorize/AuthorizeHandler.cs",
+        "src/DMAuth.Application/Features/Auth/GrantConsent/GrantConsentHandler.cs",
+        "src/DMAuth.Application/Features/Auth/GetAuthorizationDetails/GetAuthorizationDetailsHandler.cs",
+        "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs",
+        "src/DMAuth.Application/Features/Auth/GetUserInfo/GetUserInfoHandler.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/AuthorizeHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/GrantConsentHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/GetAuthorizationDetailsHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenHandlerTests.cs",
+        "tests/DMAuth.Tests.Unit/Application/Auth/GetUserInfoHandlerTests.cs"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "C1 (D5, site S1). An authorize request for scope `openid` against a client whose AllowedScopes are [\"OpenID\"] returns a successful result. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Auth/AuthorizeHandlerTests.cs, shown red at startRef (run before the S1 change, failure reported).",
+        "C2 (D7, site S1). An authorize request for scope `OpenID` against a client whose AllowedScopes are [\"openid\"] returns a successful result. Evidence: a new unit test in AuthorizeHandlerTests.cs, shown red at startRef.",
+        "C3 (D6, site S2). Granting consent for [\"openid\"] against a client whose AllowedScopes are [\"OpenID\"] returns a successful result and adds an authorization code. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Auth/GrantConsentHandlerTests.cs, shown red at startRef.",
+        "C4 (site S3). Granting [\"openid\"] when the user's existing consent for the client holds `OpenID` does not update the consent (IConsentRepository.Update is not received). Evidence: a new unit test in GrantConsentHandlerTests.cs, shown red at startRef.",
+        "C5 (site S4; preserved, newly tested). A consent holding `OpenID` covers a request for [\"openid\"]: the handler returns IsConsentRequired false. This behaviour already holds at 95f35be (GetAuthorizationDetailsHandler.cs:44 uses StringComparer.OrdinalIgnoreCase) and the criterion preserves it across the switch to Scope.Comparer. Evidence: a new test file tests/DMAuth.Tests.Unit/Application/Auth/GetAuthorizationDetailsHandlerTests.cs, class GetAuthorizationDetailsHandlerTests; shown able to fail by injecting `System.StringComparer.Ordinal` in place of the comparer at the ToHashSet of site S4, running `dotnet test tests/DMAuth.Tests.Unit --filter FullyQualifiedName~GetAuthorizationDetailsHandlerTests`, reporting the failure, reverting and reading back.",
+        "C6 (D7, site S5). Exchanging an authorization code whose Scopes are `OpenID` generates an ID token: ITokenService.GenerateIdToken is received once and the response's IdToken is not null. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Auth/ExchangeTokenHandlerTests.cs, shown red at startRef.",
+        "C7 (site S5). Exchanging a code whose Scopes are `openid Profile Email` passes the user's display name and email (not null) to ITokenService.GenerateIdToken. Evidence: a new unit test in ExchangeTokenHandlerTests.cs, shown red at startRef.",
+        "C8 (site S5). Exchanging a code whose Scopes are `openid Offline_Access` adds a refresh token and returns it in the response. Evidence: a new unit test in ExchangeTokenHandlerTests.cs, shown red at startRef.",
+        "C9 (D11, site S6). A userinfo query whose Scope is `openid Profile` returns the user's display name and username. Evidence: a new unit test in tests/DMAuth.Tests.Unit/Application/Auth/GetUserInfoHandlerTests.cs, shown red at startRef.",
+        "C10 (D11, site S6). A userinfo query whose Scope is `openid Email` returns the user's email and email-verified flag. Evidence: a new unit test in GetUserInfoHandlerTests.cs, shown red at startRef.",
+        "C11 (D8; contract contracts/scope-matching.md, Sites). Each of the six sites S1-S6 the contract lists matches through Scope.Comparer. `grep -cF \"Scope.Comparer\" <file>` prints at least 1 for AuthorizeHandler.cs, GetAuthorizationDetailsHandler.cs, ExchangeTokenHandler.cs and GetUserInfoHandler.cs, and at least 2 for GrantConsentHandler.cs (sites S2 and S3), all under src/DMAuth.Application/Features/Auth/ (each prints 0 at 95f35be). Controls that must print nothing afterwards: `grep -rn \"StringComparer.OrdinalIgnoreCase\" src/DMAuth.Application/Features/Auth` (prints 1 line at 95f35be, GetAuthorizationDetailsHandler.cs:44) and `grep -nF \".ToHashSet()\"` over the five handler files (prints 2 lines at 95f35be, GrantConsentHandler.cs:80 and ExchangeTokenHandler.cs:124). Control that must stay empty: `grep -nE \"ToLowerInvariant|ToUpperInvariant\"` over the five handler files (prints nothing at 95f35be). The per-site behaviour criteria C1-C10 are the evidence that each site, not only each file, uses the rule.",
+        "C12 (contract, out of scope). The handlers keep passing scope strings through with the casing they arrived in: the authorization code's, consent's and refresh token's scope strings, the access token's scope argument and the token response's Scope field are built from the same expressions as at 95f35be. Evidence: the diff of the five handler files changes only the comparison expressions at S1-S6 and the using directives they need.",
+        "C13 (.NET tests discipline, Naming, Organization and Assertions). Every test this task adds is named MethodName_Scenario_ExpectedResult, asserts with FluentAssertions only and uses NSubstitute substitutes; the new GetAuthorizationDetailsHandlerTests.cs sits in tests/DMAuth.Tests.Unit/Application/Auth/ beside its siblings.",
+        "C14 (D9). This task changes only files in its owns list: no file under src/DMAuth.Infrastructure/Migrations and no *Command.cs, *Query.cs, *Request.cs or *Response.cs file. Evidence: the task report's file list.",
+        "C15 (D10, at this task's end state). `dotnet build src/DM-Auth.sln` reports 0 Warning(s) and 0 Error(s), and `dotnet test src/DM-Auth.sln --no-build` exits 0; the report quotes both summaries with the unit and integration pass counts."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Integration tests: mixed-case scopes complete authorize, consent and token",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/Auth/ScopeCaseFlowTests.cs"
+      ],
+      "dependsOn": ["T1", "T2"],
+      "acceptance": [
+        "C1 (D7). In a new class ScopeCaseFlowTests (tests/DMAuth.Tests.Integration/Auth/ScopeCaseFlowTests.cs, an IClassFixture<IntegrationTestFactory>), a test registers a client through POST /api/clients with allowedScopes [\"openid\"], requests GET /connect/authorize with scope=OpenID as an authenticated user, posts /connect/consent with scope=OpenID and the consent antiforgery field, exchanges the code at POST /connect/token, and asserts the token response is 200 with a non-empty id_token. Reviewer-reproduced, one injection live at a time, each reverted and read back before the next: (a) inject at src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs site S5 by building the scope set with `.ToHashSet()` (no comparer, the 95f35be text at line 124); (b) inject at src/DMAuth.Application/Features/Auth/Authorize/AuthorizeHandler.cs site S1 by restoring `!client.AllowedScopes.Contains(requestedScope))` (the 95f35be text at line 54); after each, `dotnet test tests/DMAuth.Tests.Integration --filter FullyQualifiedName~ScopeCaseFlowTests` shows this test failing.",
+        "C2 (D5, D6; E1 no data change). A test seeds a client row whose AllowedScopes hold [\"OpenID\"] directly through DmAuthDbContext (src/DMAuth.Infrastructure/Persistence/DmAuthDbContext.cs) from a service scope of the factory, standing in for a registration stored before this session, and with no other write to that row requests scope=openid through GET /connect/authorize, POST /connect/consent and POST /connect/token, asserting the token response is 200 with a non-empty id_token. Reviewer-reproduced, one injection at a time, each reverted and read back: (a) S1 as in C1(b); (b) S2 by restoring `!client.AllowedScopes.Contains(grantedScope))` at src/DMAuth.Application/Features/Auth/GrantConsent/GrantConsentHandler.cs (the 95f35be text at line 56); after each, the ScopeCaseFlowTests filter shows this test failing.",
+        "C3 (.NET tests discipline, Naming, Organization, Isolation and Assertions). Each test is named MethodName_Scenario_ExpectedResult, seeds its own user and client with a unique suffix, relies on no data another test leaves, and asserts with FluentAssertions only.",
+        "C4 (D10, session end state). `dotnet build src/DM-Auth.sln` reports 0 Warning(s) and 0 Error(s), and `dotnet test src/DM-Auth.sln --no-build` exits 0 with every test passing; the report quotes both summaries with the unit and integration pass counts."
+      ]
+    }
+  ]
+}

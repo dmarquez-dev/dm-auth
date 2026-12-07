@@ -1,0 +1,49 @@
+{
+  "id": "20261205-0132-client-registration-consistency",
+  "name": "client-registration-consistency",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Fix audit rows DA-006 and DA-007 so an externally registered client can always complete authorize, consent, token and userinfo. RegisterClientHandler takes OAuthSettings and builds client ids from the configured OAuth:ClientIdPrefix instead of a hard-coded dmauth_. Register and UpdateRegistration store each allowed scope in its lowercase Scope form. A single rule, Scope.Comparer (StringComparer.OrdinalIgnoreCase on the Scope record), is used at all six scope comparison sites in the Authorize, GrantConsent (twice), GetAuthorizationDetails, ExchangeToken and GetUserInfo handlers, so mixed-case stored rows and mixed-case requests both work with no data migration (E1). Three sequential tasks: T1 registration and the comparer, T2 the flow handlers, T3 an integration test of the mixed-case flow end to end. No API shape change and no EF migration.",
+  "integration": "pr",
+  "branchType": "fix",
+  "started": "2026-12-05T01:32:04Z",
+  "ended": "2026-12-07T19:00:55Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "13419980-c950-4b97-bf6c-2f07b4a794a9",
+      "sir": "1.0.62",
+      "started": "2026-12-05T01:32:04Z",
+      "ended": "2026-12-05T01:34:57Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "f056bf57-eeae-405e-a19a-bdc608a6c7a2",
+      "sir": "1.0.62",
+      "started": "2026-12-05T01:36:57Z",
+      "ended": "2026-12-05T01:54:28Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "b5eb2ce3-b26a-4d0e-a683-9a17ca2a982d",
+      "sir": "1.0.62",
+      "started": "2026-12-07T18:03:36Z",
+      "ended": "2026-12-07T18:41:16Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "0d304940-64eb-4e90-8129-70953e332556",
+      "sir": "1.0.62",
+      "started": "2026-12-07T18:44:43Z",
+      "ended": "2026-12-07T19:00:55Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 },
+  "pushed": true
+}
