@@ -121,7 +121,7 @@ public sealed class ExchangeTokenHandler(
 
 		var scopes = authCode.Scopes
 			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-			.ToHashSet();
+			.ToHashSet(Scope.Comparer);
 
 		var accessToken = tokenService.GenerateAccessToken(
 			authCode.UserId,

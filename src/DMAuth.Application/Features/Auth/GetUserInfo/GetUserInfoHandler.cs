@@ -1,5 +1,6 @@
 using DMAuth.Application.Common.Results;
 using DMAuth.Domain.Interfaces;
+using DMAuth.Domain.ValueObjects;
 using MediatR;
 
 namespace DMAuth.Application.Features.Auth.GetUserInfo;
@@ -31,8 +32,8 @@ public sealed class GetUserInfoHandler(
 			' ',
 			StringSplitOptions.RemoveEmptyEntries);
 
-		var hasProfile = scopes.Contains("profile");
-		var hasEmail   = scopes.Contains("email");
+		var hasProfile = scopes.Contains("profile", Scope.Comparer);
+		var hasEmail   = scopes.Contains("email", Scope.Comparer);
 
 		return TypedResult<UserInfoResponse>.Success(new UserInfoResponse
 		{

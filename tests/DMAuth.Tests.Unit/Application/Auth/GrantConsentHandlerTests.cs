@@ -243,6 +243,52 @@ public class GrantConsentHandlerTests
 		_consentRepository.DidNotReceive().Update(Arg.Any<Consent>());
 	}
 
+	[Fact]
+	public async Task Handle_WithLowercaseScopeAndUppercaseAllowedScope_ReturnsSuccessAndAddsAuthorizationCode()
+	{
+		// Arrange
+		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(new Client(
+				"dmauth_test_client",
+				"Test Client",
+				ClientType.Public,
+				Guid.NewGuid(),
+				["https://example.com/callback"],
+				["OpenID"]));
+
+		_consentRepository.FindByUserAndClientAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns((Consent?)null);
+
+		var command = ValidCommand() with { GrantedScopes = ["openid"] };
+
+		// Act
+		var result = await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+		_authorizationCodeRepository.Received(1).Add(Arg.Any<AuthorizationCode>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenExistingConsentCoversScopeInDifferentCase_DoesNotUpdateConsent()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var existingConsent = new Consent(Guid.NewGuid(), Guid.NewGuid(), "OpenID");
+
+		_consentRepository.FindByUserAndClientAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(existingConsent);
+
+		var command = ValidCommand() with { GrantedScopes = ["openid"] };
+
+		// Act
+		await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		_consentRepository.DidNotReceive().Update(Arg.Any<Consent>());
+	}
+
 	private void SetupActiveClient()
 	{
 		_clientRepository.FindByClientIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())

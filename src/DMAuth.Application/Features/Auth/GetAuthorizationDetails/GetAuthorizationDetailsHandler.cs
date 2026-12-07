@@ -1,5 +1,6 @@
 using DMAuth.Application.Common.Results;
 using DMAuth.Domain.Interfaces;
+using DMAuth.Domain.ValueObjects;
 using MediatR;
 
 namespace DMAuth.Application.Features.Auth.GetAuthorizationDetails;
@@ -41,7 +42,7 @@ public sealed class GetAuthorizationDetailsHandler(
 
 		var grantedScopes = consent.GrantedScopes
 			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-			.ToHashSet(StringComparer.OrdinalIgnoreCase);
+			.ToHashSet(Scope.Comparer);
 
 		var isConsentRequired = !request.RequestedScopes
 			.All(scope =>
