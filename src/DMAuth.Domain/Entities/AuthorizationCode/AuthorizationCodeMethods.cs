@@ -18,4 +18,20 @@ public partial class AuthorizationCode
 
 		UsedAt = DateTimeOffset.UtcNow;
 	}
+
+	/// <summary>
+	///		Revokes this authorization code, so it can no longer be exchanged for tokens.
+	///		Does not change when the code was used or when it expires.
+	/// </summary>
+	/// <exception cref="DomainException">
+	///		Thrown when the code has already been revoked.
+	/// </exception>
+	public void Revoke()
+	{
+		DomainException.ThrowIf(
+			RevokedAt.HasValue,
+			"Authorization code is already revoked.");
+
+		RevokedAt = DateTimeOffset.UtcNow;
+	}
 }

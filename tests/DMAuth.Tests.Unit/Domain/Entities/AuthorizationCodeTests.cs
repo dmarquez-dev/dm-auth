@@ -100,4 +100,37 @@ public class AuthorizationCodeTests
 		act.Should().Throw<DomainException>()
 			.WithMessage("Authorization code has already been used.");
 	}
+
+	[Fact]
+	public void Constructor_SetsRevokedAtNull()
+	{
+		var authCode = CreateAuthorizationCode();
+
+		authCode.RevokedAt.Should().BeNull();
+	}
+
+	[Fact]
+	public void Revoke_SetsRevokedAt()
+	{
+		var authCode = CreateAuthorizationCode();
+
+		authCode.Revoke();
+
+		authCode.RevokedAt.Should().NotBeNull();
+		authCode.RevokedAt!.Value.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(1));
+		authCode.UsedAt.Should().BeNull();
+	}
+
+	[Fact]
+	public void Revoke_WhenAlreadyRevoked_ThrowsDomainException()
+	{
+		var authCode = CreateAuthorizationCode();
+		authCode.Revoke();
+
+		var act = () =>
+			authCode.Revoke();
+
+		act.Should().Throw<DomainException>()
+			.WithMessage("Authorization code is already revoked.");
+	}
 }

@@ -55,6 +55,12 @@ public partial class AuthorizationCode
 	public DateTimeOffset? UsedAt { get; private set; }
 
 	/// <summary>
+	///		When this code was revoked, or null if it has not been revoked.
+	///		A revoked code can no longer be exchanged for tokens.
+	/// </summary>
+	public DateTimeOffset? RevokedAt { get; private set; }
+
+	/// <summary>
 	///		The OIDC nonce provided in the authorization request, or null if not supplied.
 	///		Included in the ID token to bind it to the originating authorization request.
 	/// </summary>

@@ -14,4 +14,33 @@ public interface IAuthorizationCodeRepository
 	public Task<AuthorizationCode?> FindByCodeHashAsync(
 		string codeHash,
 		CancellationToken cancellationToken);
+
+	/// <summary>
+	///		Stages the revocation of every unused, non-revoked authorization code issued to the
+	///		given user. Nothing is read or written by this call; the revocation is applied when
+	///		the unit of work saves, to every code whose UserId matches and whose UsedAt and
+	///		RevokedAt are null at that moment, so a code issued after this call and before the
+	///		save is revoked too. On a relational provider it is one set-based update in the same
+	///		transaction as the rest of that save, applied before any staged refresh token
+	///		revocation and before the tracked changes. On a non-relational provider the save
+	///		loads the selected codes and revokes each as a tracked change, which carries the
+	///		RevokedAt concurrency check. A save that fails, or a TrySaveChangesAsync that
+	///		returns false, discards the staged revocation.
+	///		Do not stage it in a unit of work that also holds a tracked, modified authorization
+	///		code of the same user that is still unused and unrevoked: the set-based update runs
+	///		first, and the tracked update's concurrency check would then fail on the save's own
+	///		write.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user whose unused authorization codes are revoked.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <exception cref="OperationCanceledException">
+	///		Thrown when the cancellation token is already cancelled.
+	/// </exception>
+	public Task RevokeUnusedByUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken);
 }

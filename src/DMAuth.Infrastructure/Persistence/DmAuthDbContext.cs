@@ -63,6 +63,14 @@ public class DmAuthDbContext(
 	/// </summary>
 	private readonly List<(Expression<Func<RefreshToken, bool>> LiveTokens, Func<CancellationToken, Task> BulkRevokeAsync)> _stagedRefreshTokenRevocations = [];
 
+	/// <summary>
+	///		The authorization code revocations staged since the last successful save, applied by
+	///		the next save before its refresh token revocations. Each holds the filter selecting
+	///		the unused codes to revoke, and the set-based update that revokes them on a
+	///		relational provider.
+	/// </summary>
+	private readonly List<(Expression<Func<AuthorizationCode, bool>> UnusedCodes, Func<CancellationToken, Task> BulkRevokeAsync)> _stagedAuthorizationCodeRevocations = [];
+
 	/// <inheritdoc />
 	Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken) =>
 		CommitAsync(cancellationToken);
@@ -81,6 +89,7 @@ public class DmAuthDbContext(
 			// A lost single-use race is an expected outcome the caller handles through the return
 			// value. Discard everything this unit of work held, so the caller can stage new work.
 			ChangeTracker.Clear();
+			_stagedAuthorizationCodeRevocations.Clear();
 			_stagedRefreshTokenRevocations.Clear();
 
 			return false;
@@ -105,6 +114,27 @@ public class DmAuthDbContext(
 		_stagedRefreshTokenRevocations.Add((liveTokens, bulkRevokeAsync));
 
 	/// <summary>
+	///		Stages an authorization code revocation that the next save of this unit of work
+	///		applies before its staged refresh token revocations and before its tracked changes.
+	///		A caller must not stage it in a unit of work that also holds a tracked, modified
+	///		authorization code the filter selects: on a relational provider the set-based update
+	///		runs first, and the tracked update's concurrency check would then fail on the save's
+	///		own write.
+	/// </summary>
+	/// <param name="unusedCodes">
+	///		The filter selecting the unused, non-revoked codes to revoke; on a non-relational
+	///		provider the save loads the codes it selects and revokes each as a tracked change.
+	/// </param>
+	/// <param name="bulkRevokeAsync">
+	///		The set-based update that revokes the selected codes on a relational provider; the
+	///		save runs it inside its transaction and passes it the save's cancellation token.
+	/// </param>
+	internal void StageAuthorizationCodeRevocation(
+		Expression<Func<AuthorizationCode, bool>> unusedCodes,
+		Func<CancellationToken, Task> bulkRevokeAsync) =>
+		_stagedAuthorizationCodeRevocations.Add((unusedCodes, bulkRevokeAsync));
+
+	/// <summary>
 	///		Applies the staged revocations and then the tracked changes, in one transaction run
 	///		through the execution strategy on a relational provider.
 	/// </summary>
@@ -127,13 +157,15 @@ public class DmAuthDbContext(
 			cancellationToken);
 
 		ChangeTracker.AcceptAllChanges();
+		_stagedAuthorizationCodeRevocations.Clear();
 		_stagedRefreshTokenRevocations.Clear();
 	}
 
 	/// <summary>
 	///		Runs one attempt of a relational commit: opens a transaction, applies every staged
-	///		set-based revocation, saves the tracked changes without accepting them (so a retry
-	///		resends them), and commits. A failure disposes the transaction uncommitted.
+	///		set-based authorization code revocation, then every staged set-based refresh token
+	///		revocation, saves the tracked changes without accepting them (so a retry resends
+	///		them), and commits. A failure disposes the transaction uncommitted.
 	/// </summary>
 	/// <param name="cancellationToken">
 	///		A token to cancel the operation.
@@ -141,6 +173,13 @@ public class DmAuthDbContext(
 	private async Task CommitInTransactionAsync(CancellationToken cancellationToken)
 	{
 		await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+
+		// Codes before tokens: an exchange that commits before the code update has its refresh
+		// token revoked by the token update; one that commits after it fails its RevokedAt check.
+		foreach (var codeRevocation in _stagedAuthorizationCodeRevocations)
+		{
+			await codeRevocation.BulkRevokeAsync(cancellationToken);
+		}
 
 		foreach (var revocation in _stagedRefreshTokenRevocations)
 		{
@@ -156,14 +195,33 @@ public class DmAuthDbContext(
 
 	/// <summary>
 	///		Commits on a provider that supports neither transactions nor set-based updates (the
-	///		EF Core in-memory provider): loads the tokens each staged revocation selects, revokes
-	///		them as tracked changes, and saves.
+	///		EF Core in-memory provider): loads the authorization codes and then the tokens each
+	///		staged revocation selects, revokes them as tracked changes, and saves.
 	/// </summary>
 	/// <param name="cancellationToken">
 	///		A token to cancel the operation.
 	/// </param>
 	private async Task CommitWithoutTransactionAsync(CancellationToken cancellationToken)
 	{
+		foreach (var codeRevocation in _stagedAuthorizationCodeRevocations)
+		{
+			var unusedCodes = await AuthorizationCodes
+				.Where(codeRevocation.UnusedCodes)
+				.ToListAsync(cancellationToken);
+
+			foreach (var authCode in unusedCodes)
+			{
+				// A code already tracked by this context may carry a pending revocation the
+				// store does not have yet; it needs no second revocation.
+				if (authCode.RevokedAt is null)
+				{
+					authCode.Revoke();
+				}
+			}
+		}
+
+		_stagedAuthorizationCodeRevocations.Clear();
+
 		foreach (var revocation in _stagedRefreshTokenRevocations)
 		{
 			var liveTokens = await RefreshTokens
