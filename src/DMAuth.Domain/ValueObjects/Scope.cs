@@ -9,6 +9,13 @@ namespace DMAuth.Domain.ValueObjects;
 public record Scope
 {
 	/// <summary>
+	///		The comparer that decides whether two scope strings name the same scope.
+	///		It compares ordinally and ignores case, so a scope matches regardless of the casing it was
+	///		requested or stored with.
+	/// </summary>
+	public static StringComparer Comparer { get; } = StringComparer.OrdinalIgnoreCase;
+
+	/// <summary>
 	///		The lowercase scope string.
 	/// </summary>
 	public string Value { get; }

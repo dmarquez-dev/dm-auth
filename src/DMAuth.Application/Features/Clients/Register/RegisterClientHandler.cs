@@ -2,10 +2,12 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Results;
+using DMAuth.Application.Common.Settings;
 using DMAuth.Domain.Entities.Client;
 using DMAuth.Domain.Enums;
 using DMAuth.Domain.Interfaces;
 using DMAuth.Domain.Policies;
+using DMAuth.Domain.ValueObjects;
 using MediatR;
 
 namespace DMAuth.Application.Features.Clients.Register;
@@ -17,7 +19,8 @@ namespace DMAuth.Application.Features.Clients.Register;
 public sealed class RegisterClientHandler(
 	IClientRepository clientRepository,
 	IPasswordHasher passwordHasher,
-	IUnitOfWork unitOfWork)
+	IUnitOfWork unitOfWork,
+	OAuthSettings oauthSettings)
 		: IRequestHandler<RegisterClientCommand, TypedResult<RegisterClientResponse>>
 {
 	/// <inheritdoc />
@@ -43,6 +46,11 @@ public sealed class RegisterClientHandler(
 			}
 		}
 
+		var allowedScopes = request.AllowedScopes
+			.Select(scope =>
+				new Scope(scope).Value)
+			.ToList();
+
 		var oauthClientId = await GenerateUniqueClientIdAsync(cancellationToken);
 
 		string? plainTextSecret = null;
@@ -60,7 +68,7 @@ public sealed class RegisterClientHandler(
 			request.ClientType,
 			request.OwnerId,
 			request.RedirectUris,
-			request.AllowedScopes,
+			allowedScopes,
 			secretHash);
 
 		clientRepository.Add(client);
@@ -79,7 +87,7 @@ public sealed class RegisterClientHandler(
 
 		do
 		{
-			clientId = "dmauth_" + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+			clientId = oauthSettings.ClientIdPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
 		}
 		while (await clientRepository.ExistsByClientIdAsync(
 			clientId,
