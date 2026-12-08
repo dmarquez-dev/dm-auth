@@ -81,6 +81,65 @@ public class UserTests
 	}
 
 	[Fact]
+	public void Constructor_SetsPasswordChangedAtNull()
+	{
+		// Arrange
+		var email = TestEmail;
+
+		// Act
+		var user = new User(email, "testuser", TestPassword, "Test User");
+
+		// Assert
+		user.PasswordChangedAt.Should().BeNull();
+	}
+
+	[Fact]
+	public void ChangePassword_SetsPasswordChangedAtToTimeOfChange()
+	{
+		// Arrange
+		var user = new User(TestEmail, "testuser", TestPassword, "Test User");
+		var newPassword = new HashedPassword("$2a$12$newhashvalue");
+		var before = DateTimeOffset.UtcNow;
+
+		// Act
+		user.ChangePassword(newPassword);
+
+		// Assert
+		var after = DateTimeOffset.UtcNow;
+		user.PasswordChangedAt.Should().NotBeNull();
+		user.PasswordChangedAt!.Value.Should().BeOnOrAfter(before);
+		user.PasswordChangedAt!.Value.Should().BeOnOrBefore(after);
+	}
+
+	[Fact]
+	public void ChangePassword_SetsPasswordChangedAtEqualToUpdatedAt()
+	{
+		// Arrange
+		var user = new User(TestEmail, "testuser", TestPassword, "Test User");
+		var newPassword = new HashedPassword("$2a$12$newhashvalue");
+
+		// Act
+		user.ChangePassword(newPassword);
+
+		// Assert
+		user.PasswordChangedAt.Should().NotBeNull();
+		user.PasswordChangedAt.Should().Be(user.UpdatedAt);
+	}
+
+	[Fact]
+	public void UpdateProfile_DoesNotSetPasswordChangedAt()
+	{
+		// Arrange
+		var user = new User(TestEmail, "testuser", TestPassword, "Test User");
+
+		// Act
+		user.UpdateProfile("Updated Name");
+
+		// Assert
+		user.PasswordChangedAt.Should().BeNull();
+	}
+
+	[Fact]
 	public void Deactivate_SetsIsActiveFalse()
 	{
 		var user = new User(TestEmail, "testuser", TestPassword, "Test User");

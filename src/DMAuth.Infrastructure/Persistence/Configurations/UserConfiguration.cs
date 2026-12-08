@@ -58,6 +58,9 @@ public class UserConfiguration
 			.IsRequired();
 
 		builder.Property(user =>
+			user.PasswordChangedAt);
+
+		builder.Property(user =>
 			user.CreatedAt)
 			.IsRequired();
 
