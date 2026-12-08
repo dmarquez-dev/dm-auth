@@ -112,7 +112,14 @@ builder.Services
 	.Bind(builder.Configuration.GetSection(RateLimitingSettings.SectionName))
 	.Validate(
 		settings =>
-			new[] { settings.Login, settings.Register, settings.Token, settings.Revoke }
+			new[]
+			{
+				settings.Login,
+				settings.LoginAccount,
+				settings.Register,
+				settings.Token,
+				settings.Revoke,
+			}
 				.All(policySettings =>
 					policySettings.PermitLimit >= 1
 						&& policySettings.WindowSeconds >= 1),
@@ -143,6 +150,11 @@ builder.Services
 				RateLimitingPolicyNames.Revoke,
 				rateLimitingSettings.Revoke);
 	});
+
+// Limit login attempts per account as well as per client IP. The filter owns the per-account
+// limiter, so it is a singleton: its counters live for the process lifetime, and the container
+// disposes it at shutdown. LoginAsync opts in with [ServiceFilter].
+builder.Services.AddSingleton<LoginAccountRateLimitFilter>();
 
 // Add controllers
 builder.Services.AddControllers()

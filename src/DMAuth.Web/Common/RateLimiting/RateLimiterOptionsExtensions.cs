@@ -11,6 +11,8 @@ namespace DMAuth.Web.Common.RateLimiting;
 ///		Registers the per-client-IP fixed-window policies and the 429 rejection response on
 ///		<see cref="RateLimiterOptions"/>. A client is identified by its IPv4 address, with an
 ///		IPv4-mapped IPv6 address mapped to its IPv4 form, or by the /64 prefix of its IPv6 address.
+///		The <c>Retry-After</c> value comes from <see cref="RetryAfterHeader.ToDeltaSeconds"/>,
+///		which the per-account login limit shares.
 /// </summary>
 public static class RateLimiterOptionsExtensions
 {
@@ -149,13 +151,9 @@ public static class RateLimiterOptionsExtensions
 	{
 		if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
 		{
-			context.HttpContext.Response.Headers.RetryAfter = ToDeltaSeconds(retryAfter);
+			context.HttpContext.Response.Headers.RetryAfter = RetryAfterHeader.ToDeltaSeconds(retryAfter);
 		}
 
 		return ValueTask.CompletedTask;
 	}
-
-	private static string ToDeltaSeconds(TimeSpan retryAfter) =>
-		Math.Max(1L, (long)Math.Ceiling(retryAfter.TotalSeconds))
-			.ToString(CultureInfo.InvariantCulture);
 }
