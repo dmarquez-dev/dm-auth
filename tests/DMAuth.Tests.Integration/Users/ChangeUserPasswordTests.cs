@@ -177,6 +177,135 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 		issuedTokenJson.GetProperty("error").GetString().Should().Be("invalid_grant");
 	}
 
+	[Fact]
+	public async Task ChangePassword_WithValidCredentials_RevokesUnusedAuthorizationCode()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"changepwcode-{suffix}@example.com",
+			$"changepwcode-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var oauthClientId = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+
+		// Act
+		var changeResponse = await httpClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "Secure1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+		var exchangeResponse = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		exchangeResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var exchangeJson = await exchangeResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		exchangeJson.GetProperty("error").GetString().Should().Be("invalid_grant");
+		exchangeJson.GetProperty("error_description").GetString().Should().Be("Authorization code has been revoked.");
+	}
+
+	[Fact]
+	public async Task ChangePassword_WithValidCredentials_LeavesOtherUsersCodeExchangeable()
+	{
+		// Arrange
+		var changingSuffix = Guid.NewGuid().ToString("N")[..8];
+		var changingClient = await factory.CreateAuthenticatedClientAsync(
+			$"changepwowner-{changingSuffix}@example.com",
+			$"changepwowner-{changingSuffix}",
+			cancellationToken: TestCancellationToken);
+
+		var otherSuffix = Guid.NewGuid().ToString("N")[..8];
+		var otherClient = await factory.CreateAuthenticatedClientAsync(
+			$"changepwother-{otherSuffix}@example.com",
+			$"changepwother-{otherSuffix}",
+			cancellationToken: TestCancellationToken);
+
+		var otherOAuthClientId = await RegisterClientAsync(otherClient);
+		var otherCode = await GrantConsentAndGetCodeAsync(otherClient, otherOAuthClientId);
+
+		// Act
+		var changeResponse = await changingClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "Secure1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+		var exchangeResponse = await ExchangeCodeRawAsync(otherClient, otherOAuthClientId, otherCode);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		exchangeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var exchangeJson = await exchangeResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		exchangeJson.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task ChangePassword_WithWrongCurrentPassword_DoesNotRevokeAuthorizationCode()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"wrongpwcode-{suffix}@example.com",
+			$"wrongpwcode-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var oauthClientId = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+
+		// Act
+		var changeResponse = await httpClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "WrongPassword1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+		var exchangeResponse = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		exchangeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var exchangeJson = await exchangeResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		exchangeJson.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task ChangePassword_WhenExchangeReadCodeBeforeChange_ExchangeFailsWithInvalidGrant()
+	{
+		// Arrange
+		const string exchange = "exchange";
+		var raceGate = new RaceGate();
+		await using var raceHost = RaceGateHost.Create(factory, raceGate);
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await RaceGateHost.CreateAuthenticatedClientAsync(
+			raceHost,
+			$"changepwcoderace-{suffix}",
+			TestCancellationToken);
+
+		var oauthClientId = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId);
+
+		// Act
+		var exchangePending = httpClient.SendAsync(
+			RaceGate.CreateRequest(
+				HttpMethod.Post,
+				"/connect/token",
+				CreateExchangeForm(oauthClientId, code),
+				exchange),
+			TestCancellationToken);
+		await raceGate.WaitForArrivalAsync(exchange, TestCancellationToken);
+
+		var changeResponse = await httpClient.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = "Secure1!", newPassword = "NewSecure2@" },
+			TestCancellationToken);
+
+		var exchangeResponse = await raceGate.ReleaseAsync(exchange, exchangePending, TestCancellationToken);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		exchangeResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var exchangeJson = await exchangeResponse.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+		exchangeJson.GetProperty("error").GetString().Should().Be("invalid_grant");
+		exchangeJson.TryGetProperty("access_token", out _).Should().BeFalse();
+	}
+
 	private async Task<(string OAuthClientId, string RefreshToken)> GetRefreshTokenAsync(
 		HttpClient httpClient)
 	{
@@ -238,7 +367,24 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 		string oauthClientId,
 		string code)
 	{
-		var formData = new FormUrlEncodedContent(
+		var response = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
+
+		return await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+	}
+
+	private Task<HttpResponseMessage> ExchangeCodeRawAsync(
+		HttpClient httpClient,
+		string oauthClientId,
+		string code) =>
+		httpClient.PostAsync(
+			"/connect/token",
+			CreateExchangeForm(oauthClientId, code),
+			TestCancellationToken);
+
+	private static FormUrlEncodedContent CreateExchangeForm(
+		string oauthClientId,
+		string code) =>
+		new(
 		[
 			new("grant_type", "authorization_code"),
 			new("code", code),
@@ -246,11 +392,6 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 			new("redirect_uri", TestRedirectUri),
 			new("code_verifier", CodeVerifier),
 		]);
-
-		var response = await httpClient.PostAsync("/connect/token", formData, TestCancellationToken);
-
-		return await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
-	}
 
 	private async Task<HttpResponseMessage> RotateRawAsync(
 		HttpClient httpClient,

@@ -36,6 +36,16 @@ public sealed class RaceGateAuthorizationCodeRepository(
 	}
 
 	/// <inheritdoc />
+	/// <remarks>
+	///		Delegates without holding at the race gate: staging reads nothing, so there is no
+	///		read for a racing request to be held after.
+	/// </remarks>
+	public Task RevokeUnusedByUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken) =>
+		inner.RevokeUnusedByUserAsync(userId, cancellationToken);
+
+	/// <inheritdoc />
 	public Task<AuthorizationCode?> FindByIdAsync(
 		Guid id,
 		CancellationToken cancellationToken) =>

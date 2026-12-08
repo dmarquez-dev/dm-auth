@@ -19,6 +19,9 @@ namespace DMAuth.Application.Features.Auth.ExchangeToken;
 ///		Invalid result whose error text describes it.
 ///		A code that was already used, or whose exchange loses a race to another request, revokes
 ///		the code's refresh token family and answers that the code has already been used.
+///		A code that was revoked but never used is answered as invalid without revoking a refresh
+///		token family or saving anything; a code that is both used and revoked takes the
+///		already-used path, and an expired code is answered as expired first.
 /// </summary>
 public sealed class ExchangeTokenHandler(
 	IClientRepository clientRepository,
@@ -96,6 +99,12 @@ public sealed class ExchangeTokenHandler(
 			return await RejectReusedCodeAsync(
 				authCode.Id,
 				cancellationToken);
+		}
+
+		if (authCode.RevokedAt.HasValue)
+		{
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Authorization code has been revoked.");
 		}
 
 		var verifierHash = Base64Url.EncodeToString(

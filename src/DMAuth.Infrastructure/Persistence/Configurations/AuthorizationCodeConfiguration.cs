@@ -75,6 +75,10 @@ public class AuthorizationCodeConfiguration
 			.IsConcurrencyToken();
 
 		builder.Property(authCode =>
+			authCode.RevokedAt)
+			.IsConcurrencyToken();
+
+		builder.Property(authCode =>
 			authCode.CreatedAt)
 			.IsRequired();
 

@@ -230,6 +230,96 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_WhenCodeRevoked_ReturnsInvalidWithRevokedMessage()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode();
+		authCode.Revoke();
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code has been revoked.");
+	}
+
+	[Fact]
+	public async Task Handle_WhenCodeRevoked_DoesNotRevokeTokenFamilyOrSave()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode();
+		authCode.Revoke();
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		// Act
+		await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenCodeUsedAndRevoked_RevokesTokenFamilyAndReturnsAlreadyUsed()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode();
+		authCode.MarkAsUsed();
+		authCode.Revoke();
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		await _refreshTokenRepository.Received(1).RevokeByTokenFamilyAsync(
+			authCode.Id,
+			Arg.Any<CancellationToken>());
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code has already been used.");
+	}
+
+	[Fact]
+	public async Task Handle_WhenCodeExpiredAndRevoked_ReturnsExpired()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode(expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+		authCode.Revoke();
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be("Authorization code has expired.");
+	}
+
+	[Fact]
 	public async Task Handle_WhenCodeVerifierMismatch_ReturnsInvalid()
 	{
 		SetupActiveClient();

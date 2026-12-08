@@ -259,6 +259,68 @@ public sealed class PersistenceTestDatabase
 			.ToList();
 	}
 
+	/// <summary>
+	///		Reads the use and revocation timestamps of every authorization code belonging to the
+	///		user, through a fresh context that tracks nothing.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user whose codes are read.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The identifier, use timestamp and revocation timestamp of each of the user's codes.
+	/// </returns>
+	public async Task<List<(Guid Id, DateTimeOffset? UsedAt, DateTimeOffset? RevokedAt)>> ReadCodesOfUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken)
+	{
+		await using var context = CreateContext();
+
+		var codes = await context.AuthorizationCodes
+			.AsNoTracking()
+			.Where(authCode =>
+				authCode.UserId == userId)
+			.Select(authCode =>
+				new { authCode.Id, authCode.UsedAt, authCode.RevokedAt })
+			.ToListAsync(cancellationToken);
+
+		return codes
+			.Select(authCode =>
+				(authCode.Id, authCode.UsedAt, authCode.RevokedAt))
+			.ToList();
+	}
+
+	/// <summary>
+	///		Reads the stored password hash of the user, through a fresh context that tracks
+	///		nothing.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user whose password hash is read.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The stored password hash value.
+	/// </returns>
+	public async Task<string> ReadPasswordHashAsync(
+		Guid userId,
+		CancellationToken cancellationToken)
+	{
+		await using var context = CreateContext();
+
+		var user = await context.Users
+			.AsNoTracking()
+			.FirstAsync(
+				storedUser =>
+					storedUser.Id == userId,
+				cancellationToken);
+
+		return user.HashedPassword.Value;
+	}
+
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{

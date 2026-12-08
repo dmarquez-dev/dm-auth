@@ -1,0 +1,105 @@
+{
+  "session": "20261207-1959-password-change-revokes-codes",
+  "updatedAt": "2026-12-08T18:04:31Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261207-1959-password-change-revokes-codes",
+  "branch": "fix/password-change-revokes-codes",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --no-build",
+      "runnable": true,
+      "probe": "Passed!  - Failed:     0, Passed:   333, Skipped:     0, Total:   333, exit=0"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build",
+      "runnable": true,
+      "probe": "Passed!  - Failed:     0, Passed:   203, Skipped:     0, Total:   203, exit=0"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "status": "done",
+      "revisionRounds": 1,
+      "startRef": "46e3218",
+      "model": "opus",
+      "commit": "97a3de0",
+      "note": "Revision round 1 at Gate 3 (fix-now on the failed-save contract gap): 97a3de0; original commit 56b88b5."
+    },
+    {
+      "id": "T2",
+      "status": "done",
+      "revisionRounds": 0,
+      "startRef": "56b88b5",
+      "model": "opus",
+      "commit": "394cd3c"
+    },
+    {
+      "id": "T3",
+      "status": "done",
+      "startRef": "394cd3c",
+      "model": "opus",
+      "revisionRounds": 0,
+      "commit": "30c7982"
+    }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Backlog line 128 asks for both revoking unused authorization codes on password change and a PasswordChangedAt security stamp checked at code exchange and refresh rotation; which does this session build?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Revoke unused codes only; the security stamp is not built here, and Gate 3 trims backlog line 128 to the stamp part (and the access-token note) rather than closing it (discussion.md D2)."
+    },
+    {
+      "id": "E2",
+      "taskId": "T2",
+      "question": "T2 criterion C10 says the new tests assert with FluentAssertions only, but C1, C2, C3, C4, C6 and C7 require NSubstitute Received/DidNotReceive call checks as their evidence; how is C10 to read?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Amend C10 to: FluentAssertions for value assertions (never xUnit Assert.*), NSubstitute Received/DidNotReceive for call verification; no code change",
+          "rationale": "Matches the .NET tests discipline Assertions and Substitutes sections and is the only wording under which all 14 T2 criteria hold; fixes the frozen text for later readers",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              ".sir/sessions/20261207-1959-password-change-revokes-codes/disciplines/test.md",
+              ".sir/sessions/20261207-1959-password-change-revokes-codes/manifest.json"
+            ]
+          }
+        },
+        {
+          "summary": "Leave the C10 text as frozen and record the reading in the answer only; no code change",
+          "rationale": "No edit to signed text; the reading is still recorded, but the frozen criterion stays false on its letter at Gate 3",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              ".sir/sessions/20261207-1959-password-change-revokes-codes/disciplines/test.md"
+            ]
+          }
+        }
+      ],
+      "answer": "Amend C10: FluentAssertions for value assertions (never xUnit Assert.*) and NSubstitute Received/DidNotReceive for call verification; no code change (amendment A1)."
+    }
+  ],
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 2,
+    "reviewRounds": 1
+  },
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T2 acceptance[9]: ... asserts with FluentAssertions only, and passes CancellationToken.None to the handler (.NET tests discipline: Naming; Structure; Assertions).",
+      "after": "T2 acceptance[9]: ... asserts values with FluentAssertions (never xUnit Assert.*) and verifies calls with NSubstitute Received / DidNotReceive, and passes CancellationToken.None to the handler (.NET tests discipline: Naming; Structure; Assertions; Substitutes).",
+      "inFlight": []
+    }
+  ]
+}

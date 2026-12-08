@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DMAuth.Domain.Entities.AuthorizationCode;
 using DMAuth.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -20,4 +21,36 @@ public sealed class AuthorizationCodeRepository(
 				authCode =>
 					authCode.CodeHash == codeHash,
 				cancellationToken);
+
+	/// <inheritdoc />
+	public Task RevokeUnusedByUserAsync(
+		Guid userId,
+		CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+
+		Expression<Func<AuthorizationCode, bool>> unusedCodesOfUser = authCode =>
+			authCode.UserId == userId
+			&& authCode.UsedAt == null
+			&& authCode.RevokedAt == null;
+
+		DbContext.StageAuthorizationCodeRevocation(
+			unusedCodesOfUser,
+			async saveCancellationToken =>
+			{
+				DateTimeOffset? revokedAt = DateTimeOffset.UtcNow;
+
+				await DbContext.AuthorizationCodes
+					.Where(unusedCodesOfUser)
+					.ExecuteUpdateAsync(
+						setters =>
+							setters.SetProperty(
+								authCode =>
+									authCode.RevokedAt,
+								revokedAt),
+						saveCancellationToken);
+			});
+
+		return Task.CompletedTask;
+	}
 }
