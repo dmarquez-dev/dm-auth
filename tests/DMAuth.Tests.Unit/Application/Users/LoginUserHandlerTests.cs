@@ -104,6 +104,89 @@ public class LoginUserHandlerTests
 		result.Error.Should().Be("Invalid email or password.");
 	}
 
+	[Fact]
+	public async Task Handle_WhenUserNotFound_VerifiesPasswordOnceAgainstDummyHash()
+	{
+		// Arrange
+		var dummyHash = new HashedPassword("$2a$12$dummy");
+		_passwordHasher.DummyHash
+			.Returns(dummyHash);
+		_userRepository.FindByEmailAsync(Arg.Any<Email>(), Arg.Any<CancellationToken>())
+			.Returns((User?)null);
+
+		var command = new LoginUserCommand("user@example.com", "Secure1!");
+
+		// Act
+		await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		_passwordHasher.Received(1).Verify(command.Password, dummyHash);
+		_passwordHasher.Received(1).Verify(Arg.Any<string>(), Arg.Any<HashedPassword>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserNotFound_DoesNotHashThePassword()
+	{
+		// Arrange
+		_passwordHasher.DummyHash
+			.Returns(new HashedPassword("$2a$12$dummy"));
+		_userRepository.FindByEmailAsync(Arg.Any<Email>(), Arg.Any<CancellationToken>())
+			.Returns((User?)null);
+
+		var command = new LoginUserCommand("user@example.com", "Secure1!");
+
+		// Act
+		await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		_passwordHasher.DidNotReceive().Hash(Arg.Any<string>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserNotFoundAndDummyHashVerifies_ReturnsUnauthorized()
+	{
+		// Arrange
+		_passwordHasher.DummyHash
+			.Returns(new HashedPassword("$2a$12$dummy"));
+		_passwordHasher.Verify(Arg.Any<string>(), Arg.Any<HashedPassword>())
+			.Returns(true);
+		_userRepository.FindByEmailAsync(Arg.Any<Email>(), Arg.Any<CancellationToken>())
+			.Returns((User?)null);
+
+		var command = new LoginUserCommand("user@example.com", "Secure1!");
+
+		// Act
+		var result = await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Unauthorized);
+		result.Error.Should().Be("Invalid email or password.");
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserFound_VerifiesPasswordOnceAgainstStoredHashOnly()
+	{
+		// Arrange
+		var user = CreateActiveUser();
+
+		_passwordHasher.DummyHash
+			.Returns(new HashedPassword("$2a$12$dummy"));
+		_passwordHasher.Verify(Arg.Any<string>(), Arg.Any<HashedPassword>())
+			.Returns(false);
+		_userRepository.FindByEmailAsync(Arg.Any<Email>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		var command = new LoginUserCommand("user@example.com", "wrongpassword");
+
+		// Act
+		await _handler.Handle(command, TestCancellationToken);
+
+		// Assert
+		_passwordHasher.Received(1).Verify(Arg.Any<string>(), Arg.Any<HashedPassword>());
+		_passwordHasher.Received(1).Verify(command.Password, user.HashedPassword);
+	}
+
 	private static User CreateActiveUser() =>
 		new(
 			new Email("user@example.com"),

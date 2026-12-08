@@ -9,6 +9,8 @@ namespace DMAuth.Application.Features.Users.Login;
 /// <summary>
 ///		Handles user authentication by verifying credentials and returning user details
 ///		for the caller to establish a session.
+///		An unknown email is verified against the hasher's dummy hash, so both the unknown-email
+///		and the known-email branches cost one password verification.
 /// </summary>
 public sealed class LoginUserHandler(
 	IUserRepository userRepository,
@@ -26,7 +28,17 @@ public sealed class LoginUserHandler(
 			new Email(request.Email),
 			cancellationToken);
 
-		if (user is null || !passwordHasher.Verify(
+		if (user is null)
+		{
+			// The result is discarded: this verification only spends the time a known email's would.
+			_ = passwordHasher.Verify(
+				request.Password,
+				passwordHasher.DummyHash);
+
+			return TypedResult<LoginUserResponse>.Unauthorized(InvalidCredentialsMessage);
+		}
+
+		if (!passwordHasher.Verify(
 				request.Password,
 				user.HashedPassword))
 		{
