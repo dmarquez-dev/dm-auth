@@ -1,0 +1,53 @@
+{
+  "id": "20261207-1959-password-change-revokes-codes",
+  "name": "password-change-revokes-codes",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "A successful password change now revokes the user's unused authorization codes in the same unit of work that already revokes their refresh tokens, so a code issued before the change fails at POST /connect/token with 400 invalid_grant ('Authorization code has been revoked.') without taking the replay path that revokes a refresh-token family. AuthorizationCode gains a nullable RevokedAt concurrency-token column (EF migration AddRevokedAtToAuthorizationCodes) and Revoke(); IAuthorizationCodeRepository gains RevokeUnusedByUserAsync, staged in DmAuthDbContext before the refresh-token revocations on both the relational and in-memory paths. ExchangeTokenHandler checks revocation after expiry and replay. Three chained tasks: T1 persistence and migration, T2 handlers, T3 HTTP integration tests. The PasswordChangedAt security stamp and access-token revocation stay out of scope.",
+  "integration": "pr",
+  "branchType": "fix",
+  "started": "2026-12-07T19:59:00Z",
+  "ended": "2026-12-08T18:14:00Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "465ef032-e4f5-48b5-b35a-965e4cfadd06",
+      "sir": "1.0.62",
+      "started": "2026-12-07T19:59:00Z",
+      "ended": "2026-12-07T20:03:23Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "0def0504-373a-45ca-9081-03f088786702",
+      "sir": "1.0.62",
+      "started": "2026-12-07T20:06:54Z",
+      "ended": "2026-12-07T22:05:51Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "17347cff-f7cd-4a18-92e4-c24f54e645dd",
+      "sir": "1.0.62",
+      "started": "2026-12-07T22:07:17Z",
+      "ended": "2026-12-08T01:24:35Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "6340fd8c-c125-4abb-886f-9a4db74e5b02",
+      "sir": "1.0.62",
+      "started": "2026-12-08T17:46:17Z",
+      "ended": "2026-12-08T18:14:00Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 2,
+    "reviewRounds": 1
+  },
+  "pushed": true
+}
