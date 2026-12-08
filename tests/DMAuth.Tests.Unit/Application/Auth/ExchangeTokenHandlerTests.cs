@@ -637,6 +637,109 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_WhenCodeCreatedBeforePasswordChange_ReturnsInvalidWithStampMessage()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode();
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > authCode.CreatedAt,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupUserWithChangedPassword();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(IssuedBeforePasswordChangeError);
+	}
+
+	[Fact]
+	public async Task Handle_WhenCodeCreatedBeforePasswordChange_DoesNotMarkUsedRevokeFamilyOrSave()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode(scopes: "openid offline_access");
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > authCode.CreatedAt,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupUserWithChangedPassword();
+
+		// Act
+		await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		authCode.UsedAt.Should().BeNull();
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenCodeCreatedAfterPasswordChange_ReturnsSuccess()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var user = SetupUserWithChangedPassword();
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > user.PasswordChangedAt!.Value,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupValidAuthCode();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserPasswordNeverChanged_ReturnsSuccess()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupValidAuthCode();
+
+		var user = CreateUser();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		user.PasswordChangedAt.Should().BeNull();
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	[Fact]
 	public async Task Handle_WhenOpenIdScopeGrantedInDifferentCase_GeneratesIdToken()
 	{
 		// Arrange
@@ -779,6 +882,17 @@ public class ExchangeTokenHandlerTests
 			.Returns(CreateUser());
 	}
 
+	private User SetupUserWithChangedPassword()
+	{
+		var user = CreateUser();
+		user.ChangePassword(new HashedPassword("$2a$12$examplenewhashedpasswordvalue"));
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		return user;
+	}
+
 	private static Client CreateActiveClient() =>
 		new(
 			"dmauth_test_client",
@@ -824,6 +938,7 @@ public class ExchangeTokenHandlerTests
 
 	private const string PlainCode = "test_plain_code";
 	private const string UserNotAvailableError = "The user this authorization code was issued to is not available.";
+	private const string IssuedBeforePasswordChangeError = "Authorization code was issued before the user's password changed.";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 	private static readonly string CodeVerifier = new('v', 43);

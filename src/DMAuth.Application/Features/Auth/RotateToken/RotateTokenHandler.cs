@@ -20,6 +20,8 @@ namespace DMAuth.Application.Features.Auth.RotateToken;
 ///		Invalid result whose error text describes it.
 ///		A token that was already revoked, or whose rotation loses a race to another request,
 ///		revokes its whole family and answers that the token has already been used.
+///		A refresh token created before the user's last password change is answered as invalid
+///		without revoking its family, rotating it or saving anything.
 /// </summary>
 public sealed class RotateTokenHandler(
 	IClientRepository clientRepository,
@@ -94,6 +96,12 @@ public sealed class RotateTokenHandler(
 		{
 			return TypedResult<ExchangeTokenResponse>.Invalid(
 				"The user this refresh token was issued to is not available.");
+		}
+
+		if (token.CreatedAt < user.PasswordChangedAt)
+		{
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Refresh token was issued before the user's password changed.");
 		}
 
 		var (plainToken, newTokenHash) = tokenService.GenerateRefreshToken();

@@ -22,6 +22,8 @@ namespace DMAuth.Application.Features.Auth.ExchangeToken;
 ///		A code that was revoked but never used is answered as invalid without revoking a refresh
 ///		token family or saving anything; a code that is both used and revoked takes the
 ///		already-used path, and an expired code is answered as expired first.
+///		A code created before the user's last password change is answered as invalid without
+///		marking it used, revoking a refresh token family or saving anything.
 /// </summary>
 public sealed class ExchangeTokenHandler(
 	IClientRepository clientRepository,
@@ -124,6 +126,12 @@ public sealed class ExchangeTokenHandler(
 		{
 			return TypedResult<ExchangeTokenResponse>.Invalid(
 				"The user this authorization code was issued to is not available.");
+		}
+
+		if (authCode.CreatedAt < user.PasswordChangedAt)
+		{
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"Authorization code was issued before the user's password changed.");
 		}
 
 		authCode.MarkAsUsed();

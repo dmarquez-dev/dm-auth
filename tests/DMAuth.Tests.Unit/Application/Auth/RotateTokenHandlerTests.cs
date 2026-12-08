@@ -413,6 +413,121 @@ public class RotateTokenHandlerTests
 		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
+	[Fact]
+	public async Task Handle_WhenTokenCreatedBeforePasswordChange_ReturnsInvalidWithStampMessage()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > token.CreatedAt,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupUserWithChangedPassword();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(IssuedBeforePasswordChangeError);
+	}
+
+	[Fact]
+	public async Task Handle_WhenTokenCreatedBeforePasswordChange_DoesNotRevokeFamilyRotateOrSave()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > token.CreatedAt,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupUserWithChangedPassword();
+
+		// Act
+		await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+		token.RevokedAt.Should().BeNull();
+		token.ReplacedByToken.Should().BeNull();
+	}
+
+	[Fact]
+	public async Task Handle_WhenTokenCreatedAfterPasswordChange_ReturnsSuccess()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var user = SetupUserWithChangedPassword();
+
+		SpinWait.SpinUntil(
+				() =>
+					DateTimeOffset.UtcNow > user.PasswordChangedAt!.Value,
+				TimeSpan.FromSeconds(1))
+			.Should().BeTrue();
+
+		SetupActiveRefreshToken();
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	[Fact]
+	public async Task Handle_WhenUserPasswordNeverChanged_ReturnsSuccess()
+	{
+		// Arrange
+		SetupActiveClient();
+		SetupActiveRefreshToken();
+
+		var user = CreateUser();
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		user.PasswordChangedAt.Should().BeNull();
+		result.IsSuccess.Should().BeTrue();
+	}
+
+	private User SetupUserWithChangedPassword()
+	{
+		var user = CreateUser();
+		user.ChangePassword(new HashedPassword("$2a$12$examplenewhashedpasswordvalue"));
+
+		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(user);
+
+		return user;
+	}
+
 	private Client SetupConfidentialClient()
 	{
 		var client = new Client(
@@ -480,6 +595,7 @@ public class RotateTokenHandlerTests
 
 	private const string PlainToken = "test_plain_refresh_token";
 	private const string UserNotAvailableError = "The user this refresh token was issued to is not available.";
+	private const string IssuedBeforePasswordChangeError = "Refresh token was issued before the user's password changed.";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 }
