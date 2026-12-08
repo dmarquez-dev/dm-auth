@@ -57,17 +57,18 @@ public class DmAuthDbContext(
 		Set<Consent>();
 
 	/// <summary>
-	///		The refresh token revocations staged since the last successful save, applied first by
-	///		the next save. Each holds the filter selecting the live tokens to revoke, and the
+	///		The refresh token revocations staged since the last save, applied by the next save
+	///		after its authorization code revocations; a save discards them whether it succeeds
+	///		or fails. Each holds the filter selecting the live tokens to revoke, and the
 	///		set-based update that revokes them on a relational provider.
 	/// </summary>
 	private readonly List<(Expression<Func<RefreshToken, bool>> LiveTokens, Func<CancellationToken, Task> BulkRevokeAsync)> _stagedRefreshTokenRevocations = [];
 
 	/// <summary>
-	///		The authorization code revocations staged since the last successful save, applied by
-	///		the next save before its refresh token revocations. Each holds the filter selecting
-	///		the unused codes to revoke, and the set-based update that revokes them on a
-	///		relational provider.
+	///		The authorization code revocations staged since the last save, applied by the next
+	///		save before its refresh token revocations; a save discards them whether it succeeds
+	///		or fails. Each holds the filter selecting the unused codes to revoke, and the
+	///		set-based update that revokes them on a relational provider.
 	/// </summary>
 	private readonly List<(Expression<Func<AuthorizationCode, bool>> UnusedCodes, Func<CancellationToken, Task> BulkRevokeAsync)> _stagedAuthorizationCodeRevocations = [];
 
@@ -98,7 +99,8 @@ public class DmAuthDbContext(
 
 	/// <summary>
 	///		Stages a refresh token revocation that the next save of this unit of work applies
-	///		before its tracked changes.
+	///		before its tracked changes. A SaveChangesAsync that throws, or a TrySaveChangesAsync
+	///		that returns false, discards it.
 	/// </summary>
 	/// <param name="liveTokens">
 	///		The filter selecting the non-revoked tokens to revoke; on a non-relational provider
@@ -116,7 +118,8 @@ public class DmAuthDbContext(
 	/// <summary>
 	///		Stages an authorization code revocation that the next save of this unit of work
 	///		applies before its staged refresh token revocations and before its tracked changes.
-	///		A caller must not stage it in a unit of work that also holds a tracked, modified
+	///		A SaveChangesAsync that throws, or a TrySaveChangesAsync that returns false, discards
+	///		it. A caller must not stage it in a unit of work that also holds a tracked, modified
 	///		authorization code the filter selects: on a relational provider the set-based update
 	///		runs first, and the tracked update's concurrency check would then fail on the save's
 	///		own write.
@@ -136,29 +139,45 @@ public class DmAuthDbContext(
 
 	/// <summary>
 	///		Applies the staged revocations and then the tracked changes, in one transaction run
-	///		through the execution strategy on a relational provider.
+	///		through the execution strategy on a relational provider. Whether the commit succeeds
+	///		or throws, it ends with no staged revocation left: a failed commit discards them all
+	///		once the execution strategy has given up, leaves the change tracker as it is, and
+	///		rethrows the original exception. On a non-relational provider the revocations the
+	///		failed commit already applied as tracked changes therefore stay tracked.
 	/// </summary>
 	/// <param name="cancellationToken">
 	///		A token to cancel the operation.
 	/// </param>
 	private async Task CommitAsync(CancellationToken cancellationToken)
 	{
-		if (!Database.IsRelational())
+		try
 		{
-			await CommitWithoutTransactionAsync(cancellationToken);
+			if (!Database.IsRelational())
+			{
+				await CommitWithoutTransactionAsync(cancellationToken);
 
-			return;
+				return;
+			}
+
+			var executionStrategy = Database.CreateExecutionStrategy();
+
+			// The discard sits outside the delegate the strategy runs, so a retry still applies
+			// the staged revocations.
+			await executionStrategy.ExecuteAsync(
+				CommitInTransactionAsync,
+				cancellationToken);
+
+			ChangeTracker.AcceptAllChanges();
+			_stagedAuthorizationCodeRevocations.Clear();
+			_stagedRefreshTokenRevocations.Clear();
 		}
+		catch
+		{
+			_stagedAuthorizationCodeRevocations.Clear();
+			_stagedRefreshTokenRevocations.Clear();
 
-		var executionStrategy = Database.CreateExecutionStrategy();
-
-		await executionStrategy.ExecuteAsync(
-			CommitInTransactionAsync,
-			cancellationToken);
-
-		ChangeTracker.AcceptAllChanges();
-		_stagedAuthorizationCodeRevocations.Clear();
-		_stagedRefreshTokenRevocations.Clear();
+			throw;
+		}
 	}
 
 	/// <summary>

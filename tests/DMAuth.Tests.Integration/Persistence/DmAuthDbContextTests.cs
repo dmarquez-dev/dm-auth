@@ -424,6 +424,50 @@ public class DmAuthDbContextTests
 			&& authCode.RevokedAt == null);
 	}
 
+	[Fact]
+	public async Task SaveChangesAsync_AfterThrowing_DiscardsStagedRevocations()
+	{
+		// Arrange
+		await using var database = await PersistenceTestDatabase.CreateSqliteAsync(CancellationToken.None);
+		var (user, client) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var familyId = Guid.NewGuid();
+		await SeedTokensAndCodesAsync(
+			database,
+			user.Id,
+			client.Id,
+			familyId,
+			"discard-after-throw",
+			CancellationToken.None);
+
+		await using var context = database.CreateContext();
+		await new RefreshTokenRepository(context)
+			.RevokeByUserAsync(user.Id, CancellationToken.None);
+		await new AuthorizationCodeRepository(context)
+			.RevokeUnusedByUserAsync(user.Id, CancellationToken.None);
+		context.RefreshTokens.Add(PersistenceTestDatabase.CreateRefreshToken(
+			"discard-after-throw-first",
+			user.Id,
+			client.Id,
+			familyId));
+		var failingSave = () =>
+			((IUnitOfWork)context).SaveChangesAsync(CancellationToken.None);
+		await failingSave.Should().ThrowAsync<DbUpdateException>();
+		context.ChangeTracker.Clear();
+
+		// Act
+		await ((IUnitOfWork)context).SaveChangesAsync(CancellationToken.None);
+
+		// Assert
+		var codes = await database.ReadCodesOfUserAsync(user.Id, CancellationToken.None);
+		codes.Should().HaveCount(2);
+		codes.Should().OnlyContain(authCode =>
+			authCode.RevokedAt == null);
+		var tokens = await database.ReadTokensOfUserAsync(user.Id, CancellationToken.None);
+		tokens.Should().HaveCount(2);
+		tokens.Should().OnlyContain(token =>
+			token.RevokedAt == null);
+	}
+
 	/// <summary>
 	///		Saves two live refresh tokens, named after the given prefix, and two unused
 	///		authorization codes for the user.
