@@ -1,0 +1,53 @@
+{
+  "id": "20261208-1819-password-changed-stamp",
+  "name": "password-changed-stamp",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Add a nullable PasswordChangedAt security stamp to User, set by User.ChangePassword, mapped in UserConfiguration and added by one new EF migration (existing users stay null, no backfill). At POST /connect/token, ExchangeTokenHandler rejects an authorization code, and RotateTokenHandler a refresh token, whose CreatedAt is strictly earlier than the user's stamp, with an invalid_grant TypedResult carrying its own message; a null stamp rejects nothing, a creation time at or after the stamp is accepted, and a stamp rejection of a refresh token does not revoke its family. This closes the window the existing revocations on password change leave open: a code or token created while the change was in flight. Proven by unit tests on User.ChangePassword and both handlers, and by an integration test that sets the stamp directly in the database without revoking, so the HTTP-level rejection is the stamp's own. Access tokens, the session cookie and the existing revocations are unchanged. Closes backlog row 128 on merge.",
+  "started": "2026-12-08T18:19:32Z",
+  "ended": "2026-12-08T19:56:07Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "e78fd06f-aa22-44ea-a0f8-cf83af045063",
+      "sir": "1.0.62",
+      "started": "2026-12-08T18:19:32Z",
+      "ended": "2026-12-08T18:23:23Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "2a4e8a08-b8d9-42b7-b3a7-590254029fc4",
+      "sir": "1.0.62",
+      "started": "2026-12-08T18:24:39Z",
+      "ended": "2026-12-08T18:50:45Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "b2d55ebe-a0ff-45c5-a1f7-5286ef55c430",
+      "sir": "1.0.62",
+      "started": "2026-12-08T18:52:54Z",
+      "ended": "2026-12-08T19:44:37Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "3e1c6fa2-d229-45ff-b9fd-46c8868fac45",
+      "sir": "1.0.62",
+      "started": "2026-12-08T19:48:29Z",
+      "ended": "2026-12-08T19:56:07Z",
+      "outcome": "complete"
+    }
+  ],
+  "pushed": true,
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 1,
+    "reviewRounds": 0
+  }
+}

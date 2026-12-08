@@ -39,6 +39,12 @@ public partial class User
 	/// </summary>
 	public bool EmailVerified { get; private set; }
 
+	/// <summary>
+	///		When the user's password was last changed, or <see langword="null"/> if it has not
+	///		changed since the account was created. Written only by <see cref="ChangePassword"/>.
+	/// </summary>
+	public DateTimeOffset? PasswordChangedAt { get; private set; }
+
 	private User() { }
 
 	/// <summary>

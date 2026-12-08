@@ -1,0 +1,70 @@
+{
+  "session": "20261208-1819-password-changed-stamp",
+  "updatedAt": "2026-12-08T19:56:07Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261208-1819-password-changed-stamp",
+  "branch": "fix/password-changed-stamp",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 344 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 218 (DMAuth.Tests.Integration.dll), exit=0"
+    },
+    {
+      "command": "dotnet ef --version",
+      "runnable": true,
+      "probe": "Entity Framework Core .NET Command-line Tools 10.0.3, exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "e97a8ec5070d2cf6a0b15bf911c413bd032e4f5d", "model": "opus", "revisionRounds": 0, "commit": "b62c5ccf90783c8b1c124041d4845605746e8d66" },
+    { "id": "T2", "status": "done", "startRef": "b62c5ccf90783c8b1c124041d4845605746e8d66", "model": "opus", "revisionRounds": 0, "commit": "2c461d4c297f438d257256ac910cdbd61156db20" },
+    { "id": "T3", "status": "done", "startRef": "2c461d4c297f438d257256ac910cdbd61156db20", "model": "opus", "revisionRounds": 0, "commit": "2471e775bff5c5be6a1fc20c5daf22611d036016" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "taskId": "T1",
+      "question": "T1 criterion 11 requires every added test to be named MethodName_Scenario_ExpectedResult, but criteria 2-5 freeze four names with no Scenario segment (Constructor_SetsPasswordChangedAtNull, ChangePassword_SetsPasswordChangedAtToTimeOfChange, ChangePassword_SetsPasswordChangedAtEqualToUpdatedAt, UpdateProfile_DoesNotSetPasswordChangedAt). Which governs?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Frozen names govern: criteria 2-5's four test names stand as written and criterion 11's naming clause is met for them; no code change. Recorded as amendment A1 to T1 criterion 11.",
+      "options": [
+        {
+          "summary": "Criteria 2-5 govern; record criterion 11's naming clause as met for these four tests, no code change",
+          "rationale": "The names are the more specific frozen text and match existing two-segment names in the same file (11 of them, e.g. Deactivate_SetsIsActiveFalse); the rest of criterion 11 is met",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Unit/Domain/Entities/UserTests.cs", ".sir/sessions/20261208-1819-password-changed-stamp/manifest.json"] }
+        },
+        {
+          "summary": "Amend criteria 2-5 to three-segment names and have T1 rename the tests",
+          "rationale": "Satisfies the discipline's letter, but costs a revision round and re-running the injected-defect demonstrations",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261208-1819-password-changed-stamp/disciplines/test.md"] }
+        },
+        {
+          "summary": "Leave the code alone and log the naming mismatch to the backlog for a future discipline tend",
+          "rationale": "Same code outcome as the first option, but the decision is deferred",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E1",
+      "artifact": "manifest.json",
+      "before": "T1 criterion 11: every test it adds is named `MethodName_Scenario_ExpectedResult`",
+      "after": "T1 criterion 11: every test it adds is named `MethodName_Scenario_ExpectedResult` (except the four names criteria 2–5 freeze, which govern as written; A1, E1)",
+      "inFlight": []
+    }
+  ],
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 1,
+    "reviewRounds": 0
+  }
+}
