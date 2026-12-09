@@ -1,0 +1,57 @@
+{
+  "session": "20261209-2014-ci-test-gate",
+  "updatedAt": "2026-12-09T21:42:10Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261209-2014-ci-test-gate",
+  "branch": "chore/ci-test-gate",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 382 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 242 (DMAuth.Tests.Integration.dll), exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "re-probed at Gate 3 at 15c50d0 (worktree): ✖ 8 problems (0 errors, 8 warnings), exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test",
+      "runnable": true,
+      "probe": "re-probed at Gate 3 at 15c50d0 (worktree): Test Files  17 passed (17); Tests  160 passed (160); exit=0"
+    },
+    {
+      "command": "npm ci --legacy-peer-deps --prefix src/DMAuth.Client",
+      "runnable": true,
+      "probe": "run after Gate 2 D5: exit=0; git diff --quiet 5284c60 -- src/DMAuth.Client/package-lock.json exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint (after npm ci)",
+      "runnable": true,
+      "probe": "✖ 12 problems (4 errors, 8 warnings), exit=1 (the base's 4 e2e errors, T1's red step)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test (after npm ci)",
+      "runnable": true,
+      "probe": "Test Files  17 passed (17); Tests  160 passed (160); exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "5284c60cce4b8bfa565d65b70e07a7c298ef64fe", "model": "opus", "revisionRounds": 0, "commit": "b4db5dc973f4d092804857710a820152c2cb6489" },
+    { "id": "T2", "status": "done", "startRef": "b4db5dc973f4d092804857710a820152c2cb6489", "model": "opus", "revisionRounds": 0, "commit": "15c50d0283f7b56f718eda5f07ac468b948d9189" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Gate 1: which backlog rows does the CI test gate session take on?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Gate plus lint fix: backlog rows 14 (RP-003), 106 (RP-004) and 122 (e2e lint errors); workflow hardening rows 13, 107 and 109 stay out of scope (discussion.md D2)."
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 }
+}
