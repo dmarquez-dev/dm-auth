@@ -1,0 +1,94 @@
+{
+  "session": "20261208-2002-login-hardening",
+  "updatedAt": "2026-12-09T00:34:31Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261208-2002-login-hardening",
+  "branch": "fix/login-hardening",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 356 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 225 (DMAuth.Tests.Integration.dll), exit=0"
+    },
+    {
+      "command": "dotnet format src/DM-Auth.sln --verify-no-changes",
+      "runnable": true,
+      "probe": "runs, exit=2 at base: reports pre-existing IDE1006 naming warnings in tests/DMAuth.Tests.Integration (e.g. Users/LoginUserTests.cs(27,16)), so its exit code is not a usable gate"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "status": "done",
+      "startRef": "f0ff5f891d508d580561e2efd285d9bbc4abd43d",
+      "model": "opus",
+      "revisionRounds": 0,
+      "commit": "ed9a9c1b04865756ceb757c75b83909dc090cd5b"
+    },
+    {
+      "id": "T2",
+      "status": "done",
+      "startRef": "ed9a9c1b04865756ceb757c75b83909dc090cd5b",
+      "model": "opus",
+      "revisionRounds": 0,
+      "commit": "17a6f1200c19174b620bf243c08e35816d9755f1"
+    },
+    {
+      "id": "T3",
+      "status": "done",
+      "startRef": "17a6f1200c19174b620bf243c08e35816d9755f1",
+      "model": "opus",
+      "revisionRounds": 0,
+      "commit": "52481f0b46e39674c19626900a891bf85cc90b75"
+    }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "taskId": "T3",
+      "question": "T3 criterion 8 (CORS on the account 429) names a reviewer injection, `context.HttpContext.Response.Clear();` as the first statement of the filter's rejection branch, that cannot make any test fail: ASP.NET Core's CORS middleware adds Access-Control-Allow-Origin in a response-starting callback, after the filter runs, so the clear removes nothing. How should the criterion's demonstration read?",
+      "reason": "ambiguous",
+      "options": [
+        {
+          "summary": "Replace the reviewer injection with deleting `app.UseCors(\"AllowSpa\");` in src/DMAuth.Web/Program.cs",
+          "rationale": "Keeps a demonstrated red step for the test; T3 has shown it fail under this injection. It is not specific to the account path, since the per-IP CORS test fails too.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Web/Program.cs",
+              "tests/DMAuth.Tests.Integration/RateLimiting/LoginAccountRateLimitFilterTests.cs"
+            ]
+          }
+        },
+        {
+          "summary": "Drop the Reviewer-reproduced clause and keep the test as a guard",
+          "rationale": "The test then guards against a future change that moves the account limit ahead of UseCors in the pipeline; it carries no demonstration.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ],
+      "resolved": true,
+      "answer": "Delete UseCors: change criterion 8's reviewer injection to deleting `app.UseCors(\"AllowSpa\");` in Program.cs."
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E1",
+      "artifact": "manifest.json",
+      "before": "T3 criterion 8 Reviewer-reproduced: insert `context.HttpContext.Response.Clear();` as the first statement of the filter's rejection branch in LoginAccountRateLimitFilter.cs; the test fails.",
+      "after": "T3 criterion 8 Reviewer-reproduced: delete `app.UseCors(\"AllowSpa\");` from src/DMAuth.Web/Program.cs (line 263 at 17a6f12); the test fails (the per-IP CORS test fails with it); revert and read back.",
+      "inFlight": []
+    }
+  ],
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 1,
+    "reviewRounds": 0
+  }
+}

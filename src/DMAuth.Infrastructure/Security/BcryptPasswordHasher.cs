@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Domain.ValueObjects;
 
@@ -10,6 +11,20 @@ public sealed class BcryptPasswordHasher
 	: IPasswordHasher
 {
 	private const int WorkFactor = 12;
+
+	/// <summary>
+	///		Creates the hasher and computes its <see cref="DummyHash"/> once, from a random input
+	///		generated at run time.
+	/// </summary>
+	public BcryptPasswordHasher()
+	{
+		var dummyPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+		DummyHash = Hash(dummyPassword);
+	}
+
+	/// <inheritdoc />
+	public HashedPassword DummyHash { get; }
 
 	/// <inheritdoc />
 	public HashedPassword Hash(string password) =>

@@ -71,6 +71,7 @@ public sealed class UserController(
 	/// </param>
 	[HttpPost("login")]
 	[EnableRateLimiting(RateLimitingPolicyNames.Login)]
+	[ServiceFilter<LoginAccountRateLimitFilter>]
 	[ProducesResponseType<LoginUserResponse>(StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]

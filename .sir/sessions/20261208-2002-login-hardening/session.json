@@ -1,0 +1,53 @@
+{
+  "id": "20261208-2002-login-hardening",
+  "name": "login-hardening",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "branchType": "fix",
+  "started": "2026-12-08T20:02:43Z",
+  "ended": "2026-12-09T00:34:07Z",
+  "brief": "Harden POST /api/users/login before external clients integrate. Close backlog row DA-005: LoginUserHandler returns without hashing when the email is unknown, so response time reveals which emails are registered; the unknown-email branch now verifies the password against a dummy hash made once with the same hasher and work factor, so both branches cost one real verification. Close the per-account limit row: login is limited per client IP only, so a brute force spread across many addresses against one account is unbounded; add a fixed-window limit keyed by the normalized email, applied after model binding in the login path, counting every attempt, configured as a new RateLimiting settings entry validated at start-up, and rejected with 429 and the same Retry-After handling as the per-IP policies. Unit and integration tests observe both behaviours; no human checks. Production RemoteIpAddress and scale-out counters stay out of scope.",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "6f4199b5-e692-4644-b93d-62273dcf468c",
+      "sir": "1.0.62",
+      "started": "2026-12-08T20:02:43Z",
+      "ended": "2026-12-08T20:07:00Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "cff97a94-c158-4805-a01f-b4e9bc7f8172",
+      "sir": "1.0.62",
+      "started": "2026-12-08T20:09:40Z",
+      "ended": "2026-12-08T20:31:55Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "b6225af8-377c-4468-ab54-3c51517a95dd",
+      "sir": "1.0.62",
+      "started": "2026-12-08T20:35:20Z",
+      "ended": "2026-12-09T00:22:19Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "eae74d0c-ff37-4af5-bc40-dbb6e7f8e876",
+      "sir": "1.0.62",
+      "started": "2026-12-09T00:24:41Z",
+      "ended": "2026-12-09T00:34:07Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 4,
+    "escalationsRaised": 1,
+    "reviewRounds": 0
+  },
+  "pushed": true
+}

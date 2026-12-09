@@ -8,6 +8,14 @@ namespace DMAuth.Application.Common.Interfaces;
 public interface IPasswordHasher
 {
 	/// <summary>
+	///		A hash of a value no caller supplies, produced by the same hasher and work factor as
+	///		<see cref="Hash"/>.
+	///		Verify against it when no stored hash exists, so that path costs the same as a real
+	///		verification.
+	/// </summary>
+	public HashedPassword DummyHash { get; }
+
+	/// <summary>
 	///		Hashes a plain-text password and returns a typed value object.
 	/// </summary>
 	/// <param name="password">
