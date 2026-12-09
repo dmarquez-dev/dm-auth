@@ -54,11 +54,15 @@ public class RateLimitingSettingsTests
 		settings.Token.WindowSeconds.Should().Be(60);
 		settings.Revoke.PermitLimit.Should().Be(30);
 		settings.Revoke.WindowSeconds.Should().Be(60);
+		settings.LoginAccount.PermitLimit.Should().Be(10);
+		settings.LoginAccount.WindowSeconds.Should().Be(900);
 	}
 
 	[Theory]
 	[InlineData("RateLimiting:Login:PermitLimit")]
 	[InlineData("RateLimiting:Login:WindowSeconds")]
+	[InlineData("RateLimiting:LoginAccount:PermitLimit")]
+	[InlineData("RateLimiting:LoginAccount:WindowSeconds")]
 	[InlineData("RateLimiting:Register:PermitLimit")]
 	[InlineData("RateLimiting:Register:WindowSeconds")]
 	[InlineData("RateLimiting:Token:PermitLimit")]
@@ -94,6 +98,7 @@ public class RateLimitingSettingsTests
 
 		// Assert
 		settings.Login.PermitLimit.Should().Be(1000000);
+		settings.LoginAccount.PermitLimit.Should().Be(1000000);
 		settings.Register.PermitLimit.Should().Be(1000000);
 		settings.Token.PermitLimit.Should().Be(1000000);
 		settings.Revoke.PermitLimit.Should().Be(1000000);
