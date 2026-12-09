@@ -26,6 +26,9 @@ jobs:
       - name: Build with dotnet
         run: dotnet build src/DM-Auth.sln --configuration Release
 
+      - name: Test with dotnet
+        run: dotnet test src/DM-Auth.sln -c Release --no-build
+
       - name: dotnet publish
         run: dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o ${{env.DOTNET_ROOT}}/myapp
 
