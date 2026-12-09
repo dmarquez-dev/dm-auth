@@ -65,9 +65,10 @@ public class ProgramTests
 	public void Startup_WithMalformedClientBaseUrl_ThrowsOptionsValidationException()
 	{
 		// Arrange
-		// IntegrationTestFactory turns the Key Vault switch off, so the only startup failure
-		// left to observe is the Client:BaseUrl validation.
-		using var baseFactory = new IntegrationTestFactory();
+		// StartupFailureTestFactory, an IntegrationTestFactory, turns the Key Vault switch off, so the
+		// only startup failure left to observe is the Client:BaseUrl validation. It also surfaces that
+		// failure when the entry point disposes the host before the test host starts it.
+		using var baseFactory = new StartupFailureTestFactory();
 		using var factory = baseFactory.WithWebHostBuilder(builder =>
 			builder.UseSetting("Client:BaseUrl", "not a url"));
 
