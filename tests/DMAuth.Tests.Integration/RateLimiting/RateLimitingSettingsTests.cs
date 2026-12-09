@@ -72,7 +72,9 @@ public class RateLimitingSettingsTests
 	public void Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException(string key)
 	{
 		// Arrange
-		using var baseFactory = new IntegrationTestFactory();
+		// StartupFailureTestFactory surfaces the validation failure even when the entry point
+		// disposes the host before the test host starts it.
+		using var baseFactory = new StartupFailureTestFactory();
 		using var factory = baseFactory.WithWebHostBuilder(builder =>
 			builder.UseSetting(key, "0"));
 

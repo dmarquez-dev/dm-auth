@@ -111,6 +111,11 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 	/// <summary>
 	///		Creates a JWT access token signed with the test RSA key but with an expiry one hour
 	///		in the past. Use this to verify that protected endpoints correctly reject expired tokens.
+	///		The token is signed through a provider factory that does not cache, because
+	///		Microsoft.IdentityModel's default factory caches signing providers process-wide by the
+	///		key's JWK thumbprint: a cached provider over this method's RSA, disposed below, would be
+	///		reused by the token service of every test host signing with the same key, and its
+	///		token endpoint would answer 500.
 	/// </summary>
 	public string CreateExpiredAccessToken(Guid userId, string scope = "openid")
 	{
@@ -119,7 +124,10 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 
 		var credentials = new SigningCredentials(
 			new RsaSecurityKey(rsa),
-			SecurityAlgorithms.RsaSha256);
+			SecurityAlgorithms.RsaSha256)
+		{
+			CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
+		};
 
 		var token = new JwtSecurityToken(
 			issuer: "https://test.dmauth.local",

@@ -1,0 +1,29 @@
+{
+  "session": "20261209-1756-integration-test-flakes",
+  "updatedAt": "2026-12-09T20:08:58Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261209-1756-integration-test-flakes",
+  "branch": "fix/integration-test-flakes",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit/DMAuth.Tests.Unit.csproj --no-build",
+      "runnable": true,
+      "probe": "Passed!  - Failed:     0, Passed:   382, Skipped:     0, Total:   382"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build",
+      "runnable": true,
+      "probe": "Failed!  - Failed:     1, Passed:   239, Skipped:     0, Total:   240 (runs, and fails on the flakes this session fixes: three runs failed 1, 2 and 1)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "9be3d5618adb2875215bcf87a852aff9fadeb01e", "commit": "7ea1714d2ee163a4e64597c5309a91112afa33ab", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "7ea1714d2ee163a4e64597c5309a91112afa33ab", "commit": "7fc6a4b2c5ad51aa87e59a8e67e99f37fdc4d429", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "startRef": "7fc6a4b2c5ad51aa87e59a8e67e99f37fdc4d429", "model": "opus" }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 }
+}

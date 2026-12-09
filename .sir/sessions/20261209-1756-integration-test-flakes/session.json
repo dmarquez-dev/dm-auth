@@ -1,0 +1,49 @@
+{
+  "id": "20261209-1756-integration-test-flakes",
+  "name": "integration-test-flakes",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Make tests/DMAuth.Tests.Integration deterministic so it can later become a CI gate. Two backlog flakes are in scope: RateLimitingSettingsTests' zero-value theory intermittently throwing ObjectDisposedException from factory.CreateClient() instead of OptionsValidationException (at spec setup the same failure also hit ProgramTests' malformed Client:BaseUrl test, and every stack ran through WebApplicationFactory's DeferredHost.StartAsync), and an intermittent 500 or missing access_token from POST /connect/token when JwksTests or UserInfoTests share a run with ExchangeTokenTests. Each flake is root-caused before it is fixed, in the fixture or the production code where the cause is, never by loosening an assertion. Done means 10 consecutive full runs of the integration project with no failures and no ObjectDisposedException in the output. The CI gate itself is out of scope.",
+  "started": "2026-12-09T17:56:53Z",
+  "ended": "2026-12-09T20:09:06Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "1b274544-1ce4-46f5-90a3-8f89a77d06c9",
+      "sir": "1.0.62",
+      "started": "2026-12-09T17:56:53Z",
+      "ended": "2026-12-09T17:59:13Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "dd92ea14-54b0-4f78-b292-21f68c4d70ed",
+      "sir": "1.0.62",
+      "started": "2026-12-09T17:59:59Z",
+      "ended": "2026-12-09T18:18:45Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "7a1bad26-e6c9-48ec-a22f-1c5bcb96764d",
+      "sir": "1.0.62",
+      "started": "2026-12-09T18:27:10Z",
+      "ended": "2026-12-09T19:52:00Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "417b1840-8ea4-434d-ae0f-a46c22597cd2",
+      "sir": "1.0.62",
+      "started": "2026-12-09T19:53:54Z",
+      "ended": "2026-12-09T20:09:06Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 },
+  "pushed": true
+}
