@@ -76,4 +76,55 @@ public class EmailPolicyTests
 
 		result.ViolationSummary.Should().Be(string.Join(" ", result.Violations));
 	}
+
+	[Theory]
+	[InlineData("user​@example.com")]
+	[InlineData("user @example.com")]
+	[InlineData("user﻿@example.com")]
+	[InlineData("ｕser@example.com")]
+	[InlineData("user\u0001@example.com")]
+	[InlineData("user😀@example.com")]
+	[InlineData("us er@example.com")]
+	public void Validate_WithCharacterOutsidePrintableAscii_ReturnsNonCompliant(string value)
+	{
+		// Arrange
+		const string expectedViolation = "Email must contain only printable ASCII characters.";
+
+		// Act
+		var result = EmailPolicy.Validate(value);
+
+		// Assert
+		result.IsCompliant.Should().BeFalse();
+		result.Violations.Should().ContainSingle(violation =>
+			violation == expectedViolation);
+	}
+
+	[Fact]
+	public void Validate_WithSeveralCharactersOutsidePrintableAscii_ReturnsOneCharacterViolation()
+	{
+		// Arrange
+		const string value = "u​s e r@example.com";
+
+		// Act
+		var result = EmailPolicy.Validate(value);
+
+		// Assert
+		result.IsCompliant.Should().BeFalse();
+		result.Violations.Should().ContainSingle()
+			.Which.Should().Be("Email must contain only printable ASCII characters.");
+	}
+
+	[Fact]
+	public void Validate_WithSurroundingWhitespace_ReturnsCompliant()
+	{
+		// Arrange
+		const string value = "  user@example.com ";
+
+		// Act
+		var result = EmailPolicy.Validate(value);
+
+		// Assert
+		result.IsCompliant.Should().BeTrue();
+		result.Violations.Should().BeEmpty();
+	}
 }
