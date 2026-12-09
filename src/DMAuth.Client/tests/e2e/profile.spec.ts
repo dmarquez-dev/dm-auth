@@ -26,6 +26,8 @@ test.describe('Profile page', () => {
     await goToProfile(page)
 
     const displayNameInput = page.locator('input[autocomplete="name"]')
+    // The form starts with the fresh user's own name, so the edit lands on that user.
+    await expect(displayNameInput).toHaveValue(freshUser.displayName)
     await displayNameInput.fill('Updated Display Name')
     await page.getByRole('button', { name: /^save$/i }).click()
 
@@ -46,7 +48,7 @@ test.describe('Profile page', () => {
   test('shows an error when the current password is wrong', async ({ page, freshUser }) => {
     await goToProfile(page)
 
-    await page.getByLabel('Current password', { exact: true }).fill('WrongCurrent1!')
+    await page.getByLabel('Current password', { exact: true }).fill(`Wrong${freshUser.password}`)
     await page.getByLabel('New password', { exact: true }).fill('NewPass1!')
     await page.getByLabel('Confirm new password', { exact: true }).fill('NewPass1!')
     await page.getByRole('button', { name: /change password/i }).click()

@@ -9,7 +9,7 @@ function uid() {
 }
 
 test.describe('Registration', () => {
-  test('registers a new account and redirects to login with success banner', async ({ page, request }) => {
+  test('registers a new account and redirects to login with success banner', async ({ page }) => {
     const id = uid()
     const email = `e2e-reg-${id}@dmauth.test`
 
