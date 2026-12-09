@@ -27,7 +27,7 @@ public class UserConfiguration
 			user.Email)
 			.HasConversion(
 				email => email.Value,
-				value => new Email(value))
+				value => Email.Rehydrate(value))
 			.HasMaxLength(256)
 			.IsRequired();
 
