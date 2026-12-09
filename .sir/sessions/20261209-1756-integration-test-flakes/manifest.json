@@ -1,0 +1,70 @@
+{
+  "session": "20261209-1756-integration-test-flakes",
+  "track": "standard",
+  "baseBranch": "main",
+  "createdAt": "2026-12-09T18:14:27Z",
+  "contracts": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Root-cause and fix the start-failure ObjectDisposedException flake",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/Common/ProgramTests.cs",
+        "tests/DMAuth.Tests.Integration/RateLimiting/RateLimitingSettingsTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/StartupFailure*.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Root cause recorded: the T1 report states whether the following mechanism is confirmed or refuted, with evidence beyond the recorded stack trace (a forcing experiment, criterion 2): when Program.cs's `app.Run()` (Program.cs:269) fails in host start through `ValidateOnStart` (Program.cs:105, :127), the entry point disposes the host's service provider before Microsoft.AspNetCore.Mvc.Testing's `DeferredHost.StartAsync` resolves `IHostApplicationLifetime` from it, so `factory.CreateClient()` throws `ObjectDisposedException` (Object name 'IServiceProvider') in place of the `OptionsValidationException`. If refuted, the report names the cause it found instead, with file:line or framework-source evidence.",
+        "A regression test in a new T1-owned file matching `tests/DMAuth.Tests.Integration/Common/StartupFailure*.cs` (never in ProgramTests.cs or RateLimitingSettingsTests.cs) forces the losing interleaving deterministically, waiting on a condition with a timeout and never on a fixed delay (test discipline, Determinism: 'No sleeping'). Red step: with T1's fixture fix reverted and the regression test present, the narrowest command `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build --filter \"FullyQualifiedName~<RegressionTestClass>.<RegressionTestMethod>\"` (after `dotnet build src/DM-Auth.sln`) is run 20 consecutive times and fails in 20 of 20 with `ObjectDisposedException` in its output; the report quotes each run's summary line and states the revert was undone and read back before the next step. If no deterministic forcing proves possible, T1 stops and escalates rather than substituting a statistical reproduction.",
+        "After the fix, the same narrowest regression command is run 20 consecutive times and passes in 20 of 20; the report quotes each run's summary line.",
+        "The fix lives in the test fixture (a T1-owned file), not in any assertion: the `// Assert` section of `ProgramTests.Startup_WithMalformedClientBaseUrl_ThrowsOptionsValidationException` and of `RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException` is unchanged from startRef, and `grep -c \"Throw<OptionsValidationException>()\"` prints 1 for each of tests/DMAuth.Tests.Integration/Common/ProgramTests.cs and tests/DMAuth.Tests.Integration/RateLimiting/RateLimitingSettingsTests.cs (1 and 1 at startRef: preserved, and criterion 5 newly tests it).",
+        "The fix cannot produce the expected exception when startup validation passes: demonstrated discrimination by replacing the theory's `\"0\"` literal in RateLimitingSettingsTests.cs (line 77 and the file's only `\"0\"` at startRef; wherever T1's edits leave it) with the valid value `\"1\"`, running `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build --filter \"FullyQualifiedName~RateLimitingSettingsTests\"` after a build, and observing the 10 theory cases fail because no exception is thrown; the report names the command, the failure count, and the read-back of the revert.",
+        "The two InvalidOperationException tests in ProgramTests (`Startup_WithEmptyKeyVaultConnectionStringAndSwitchUnset_ThrowsInvalidOperationException` and `Startup_WithNoAppSettingsFiles_ThrowsInvalidOperationException`, lines 22-62 at startRef) are unchanged, and the T1 report states, citing Program.cs line numbers, whether they can reach the same race (at startRef the Key Vault throw is Program.cs:33, before `builder.Build()` at Program.cs:253); criterion 7's repeated run covers them.",
+        "After the fix and one `dotnet build src/DM-Auth.sln`, `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build --filter \"FullyQualifiedName~RateLimitingSettingsTests|FullyQualifiedName~ProgramTests|FullyQualifiedName~StartupFailure\"` is run 20 consecutive times, every run reporting `Failed:     0` and a Total of 15 plus the number of tests T1 added (15 at startRef, measured by this command; the `StartupFailure` term matches no test at startRef and selects criterion 2's regression test after the fix), with no `ObjectDisposedException` in any run's output; the report quotes each summary line.",
+        "Every test method T1 adds is named `MethodName_Scenario_ExpectedResult` and lays its body out under `// Arrange`, `// Act`, `// Assert` comments (.NET tests discipline, Naming and Structure; lessons.md, 20261208-1819-password-changed-stamp), and each new type sits in its own file named after it with an XML doc comment on every public type and member (C# style discipline, File organization and XML documentation comments).",
+        "`grep -n \"Thread.Sleep\"` and `grep -n \"Task.Delay\"` over every T1-owned file print nothing (test discipline, Determinism; 0 and 0 across tests/DMAuth.Tests.Integration at startRef). Control that must not change: `grep -rn \"Delay\" tests/DMAuth.Tests.Integration --include=*.cs` still lists Persistence/RetryingSqliteExecutionStrategy.cs (its `maxRetryDelay` line), so an empty result is not a broken instrument.",
+        "Any test edited after its red step or its injected-defect run is shown red again before review, and the report says so (lessons.md, 20261202-0008-consent-flow-hardening)."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Reproduce and root-cause the token-endpoint 500 flake, fixing it only if a cause is found",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs",
+        "tests/DMAuth.Tests.Integration/Auth/JwksTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/UserInfoTests.cs",
+        "tests/DMAuth.Tests.Integration/Auth/ExchangeTokenTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/TokenSigning*.cs"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "Bounded reproduction effort, run on T1's merged tree after one `dotnet build src/DM-Auth.sln`: (a) 10 consecutive runs of `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build`, and (b) 30 consecutive runs of `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build --filter \"FullyQualifiedName~JwksTests|FullyQualifiedName~UserInfoTests|FullyQualifiedName~ExchangeTokenTests\"` (37 tests at startRef, measured by this command). The report quotes every run's summary line and, for each failure, the test name and the status code, response body or exception it observed. The bound is these runs plus the forcing experiments of criterion 2; T2 does not extend it on its own.",
+        "The report states, from a forcing experiment run in this session, whether the following candidate produces a 500 or a missing `access_token` from `POST /connect/token`: every factory signs with the one key in `IntegrationTestFactory.TestRsaPrivateKeyPem` (IntegrationTestFactory.cs:39); Microsoft.IdentityModel caches signature providers process-wide keyed by the key's JWK thumbprint, not by instance; `CreateExpiredAccessToken` signs with that key and then disposes its RSA (IntegrationTestFactory.cs:117, :137; called at UserInfoTests.cs:85), while `TokenService` builds a fresh RSA from the same PEM per scope (TokenService.cs:35-41). The report gives the experiment's command and result whether the candidate is confirmed or refuted.",
+        "If T2 finds a cause: the report names it with file:line or framework-source evidence, and a regression test in a T2-owned file reproduces it deterministically. Red step: with T2's fix reverted, the narrowest `dotnet test ... --no-build --filter \"FullyQualifiedName~<RegressionTestClass>.<RegressionTestMethod>\"` fails in 20 of 20 consecutive runs; after the fix it passes in 20 of 20. The report quotes each summary line and the revert's read-back.",
+        "If T2 finds a cause, the fix lives where the cause is and never in an assertion: no `// Assert` section of any test in JwksTests.cs, UserInfoTests.cs or ExchangeTokenTests.cs changes. If the cause is in production code (no production file is T2-owned), T2 stops and reports a manifest-change escalation naming the file and the evidence rather than editing it.",
+        "If T2 finds no cause within criterion 1's bound and criterion 2's experiment does not confirm the candidate, T2 leaves no tracked change: `git status --short` in the worktree prints nothing at the end of the task (experiment code may sit in T2-owned files while it runs and is then removed, with its source quoted in the report), and its report says the flake was not reproduced, gives the run counts from criterion 1, and lists each candidate examined with the evidence for and against it; it proposes no fix.",
+        "Every test method T2 adds is named `MethodName_Scenario_ExpectedResult` with `// Arrange`, `// Act`, `// Assert` sections (.NET tests discipline, Naming and Structure; lessons.md, 20261208-1819-password-changed-stamp); each new type is in its own file with XML doc comments on public members (C# style discipline); `grep -n \"Thread.Sleep\"` and `grep -n \"Task.Delay\"` over every T2-owned file print nothing (test discipline, Determinism; 0 and 0 at startRef).",
+        "Any test edited after its red step or its injected-defect run is shown red again before review, and the report says so (lessons.md, 20261202-0008-consent-flow-hardening)."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Prove the integration suite deterministic: 10 consecutive clean full runs",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [],
+      "dependsOn": ["T1", "T2"],
+      "acceptance": [
+        "`dotnet build src/DM-Auth.sln` on the tree holding T1 and T2 exits 0 with 0 errors, and is run exactly once before criterion 2's runs.",
+        "The first 10 runs of `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build` after that build, none discarded or re-run, each exit 0 and report `Failed:     0` (reading: every run, per lessons.md 20261209-0041-email-canonical-key); the report quotes all 10 summary lines and each run's Total.",
+        "`grep -c \"ObjectDisposedException\"` over each of the 10 runs' captured console output prints 0 (run 3 of the orchestrator's setup probe at startRef printed 3).",
+        "T3 changes no file; if any run fails it reports the failing test, its output and the run number, and stops rather than fixing or re-running."
+      ]
+    }
+  ]
+}
