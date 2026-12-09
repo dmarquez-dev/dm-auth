@@ -240,6 +240,66 @@ public class LoginAccountRateLimitFilterTests
 			.Which.Should().Be(SpaOrigin);
 	}
 
+	[Fact]
+	public async Task LoginAsync_WithZeroWidthSpaceEmailThreeTimesAndAccountPermitLimitOfOne_ReturnsBadRequestEachTime()
+	{
+		// Arrange
+		using var baseFactory = new IntegrationTestFactory();
+		using var factory = RateLimitingTestHost.Create(
+			baseFactory,
+			new Dictionary<string, string>
+			{
+				["RateLimiting:LoginAccount:PermitLimit"] = "1",
+				["RateLimiting:LoginAccount:WindowSeconds"] = "3600",
+			});
+		var client = factory.CreateClient();
+		var email = "zero-width​@example.com";
+
+		// Act
+		var firstStatus = await SendLoginAsync(client, email, WrongPassword, "203.0.113.1");
+		var secondStatus = await SendLoginAsync(client, email, WrongPassword, "203.0.113.2");
+		var thirdStatus = await SendLoginAsync(client, email, WrongPassword, "203.0.113.3");
+
+		// Assert
+		firstStatus.Should().Be(HttpStatusCode.BadRequest);
+		secondStatus.Should().Be(HttpStatusCode.BadRequest);
+		thirdStatus.Should().Be(HttpStatusCode.BadRequest);
+	}
+
+	[Fact]
+	public async Task LoginAsync_WithZeroWidthSpaceVariantOfRegisteredEmailAndAccountPermitLimitOfTwo_Returns400AndTakesNoAccountPermit()
+	{
+		// Arrange
+		using var baseFactory = new IntegrationTestFactory();
+		using var factory = RateLimitingTestHost.Create(
+			baseFactory,
+			new Dictionary<string, string>
+			{
+				["RateLimiting:LoginAccount:PermitLimit"] = "2",
+				["RateLimiting:LoginAccount:WindowSeconds"] = "3600",
+			});
+		var client = factory.CreateClient();
+		var email = "zero-width-variant@example.com";
+		var variantEmail = "zero-width-variant​@example.com";
+		var password = "Secure1!";
+		await RegisterAsync(
+			client,
+			email,
+			password);
+
+		// Act
+		var firstOriginalStatus = await SendLoginAsync(client, email, password, "203.0.113.1");
+		var variantStatus = await SendLoginAsync(client, variantEmail, password, "203.0.113.2");
+		var secondOriginalStatus = await SendLoginAsync(client, email, password, "203.0.113.3");
+		var thirdOriginalStatus = await SendLoginAsync(client, email, password, "203.0.113.4");
+
+		// Assert
+		firstOriginalStatus.Should().NotBe(HttpStatusCode.TooManyRequests);
+		variantStatus.Should().Be(HttpStatusCode.BadRequest);
+		secondOriginalStatus.Should().NotBe(HttpStatusCode.TooManyRequests);
+		thirdOriginalStatus.Should().Be(HttpStatusCode.TooManyRequests);
+	}
+
 	private async Task RegisterAsync(
 		HttpClient client,
 		string email,
