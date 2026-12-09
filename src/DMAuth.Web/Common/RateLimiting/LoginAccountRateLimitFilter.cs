@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using DMAuth.Domain.ValueObjects;
 using DMAuth.Web.Common.Settings;
 using DMAuth.Web.Users.Requests;
 using Microsoft.AspNetCore.Mvc;
@@ -8,10 +9,12 @@ using Microsoft.Extensions.Options;
 namespace DMAuth.Web.Common.RateLimiting;
 
 /// <summary>
-///		Limits login attempts per account: a fixed window per email address, trimmed and
-///		lower-cased, with the limit and window of <see cref="RateLimitingSettings.LoginAccount"/>.
-///		Every request that reaches the filter consumes one permit before the action runs, whatever
-///		the action then answers. A request over the limit is answered 429 Too Many Requests with an
+///		Limits login attempts per account: a fixed window per canonical email, the
+///		<see cref="Email.Value"/> of the <see cref="Email"/> that <see cref="Email.TryCreate"/>
+///		yields for the bound <see cref="LoginRequest"/>, with the limit and window of
+///		<see cref="RateLimitingSettings.LoginAccount"/>. Every request that reaches the filter with
+///		an email that canonicalizes consumes one permit before the action runs, whatever the action
+///		then answers. A request over the limit is answered 429 Too Many Requests with an
 ///		empty body and a <c>Retry-After</c> header, and the action does not run. Registered as a
 ///		singleton, so one limiter holds the counters for the process lifetime; the container
 ///		disposes it.
@@ -25,7 +28,7 @@ public sealed class LoginAccountRateLimitFilter(
 		: IAsyncActionFilter, IDisposable
 {
 	/// <summary>
-	///		The per-account limiter, partitioned by the normalized email address.
+	///		The per-account limiter, partitioned by the canonical email, <see cref="Email.Value"/>.
 	/// </summary>
 	private readonly PartitionedRateLimiter<string> _limiter =
 		CreateLimiter(rateLimitingOptions.Value.LoginAccount);
@@ -33,8 +36,9 @@ public sealed class LoginAccountRateLimitFilter(
 	/// <summary>
 	///		Consumes one permit for the account named by the bound <see cref="LoginRequest"/> and
 	///		runs the action, or answers 429 Too Many Requests when no permit is available. A request
-	///		with no bound <see cref="LoginRequest"/>, or whose email is null or white space, runs the
-	///		action without consuming a permit.
+	///		with no bound <see cref="LoginRequest"/>, or whose email does not canonicalize because
+	///		<see cref="Email.TryCreate"/> returns <see langword="false"/> for it (a null, empty or
+	///		invalid email), runs the action without consuming a permit.
 	/// </summary>
 	/// <param name="context">
 	///		The context of the action about to run.
@@ -53,17 +57,13 @@ public sealed class LoginAccountRateLimitFilter(
 			.OfType<LoginRequest>()
 			.FirstOrDefault();
 
-		if (loginRequest is null || string.IsNullOrWhiteSpace(loginRequest.Email))
+		if (loginRequest is null || !Email.TryCreate(loginRequest.Email, out var email))
 		{
 			await next();
 			return;
 		}
 
-		var partitionKey = loginRequest.Email
-			.Trim()
-			.ToLowerInvariant();
-
-		using var lease = _limiter.AttemptAcquire(partitionKey);
+		using var lease = _limiter.AttemptAcquire(email.Value);
 
 		if (!lease.IsAcquired)
 		{
