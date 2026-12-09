@@ -1,0 +1,53 @@
+{
+  "id": "20261209-0041-email-canonical-key",
+  "name": "email-canonical-key",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Close the login-hardening backlog row S1: one account must have one per-account login rate-limit key. EmailPolicy gains a printable-ASCII rule (U+0021-U+007E after trimming), so zero-width, format, control, fullwidth and other non-ASCII characters that SQL Server's collation ignores or folds are rejected with 400. Email canonicalizes in one place (trim, validate, lower-case) and gains TryCreate, a non-throwing path, and Rehydrate, a persistence-only path that loads stored values without re-validating. LoginAccountRateLimitFilter keys its partition on the canonical Email.Value from TryCreate; an email that does not canonicalize takes no permit, and the action answers 400. The User.Email converter reads through Rehydrate, so a legacy row outside the new rule still loads. Evidence: unit tests on EmailPolicy and Email, two filter integration tests (a zero-width-space variant is answered 400 and takes no account permit), and one SQLite persistence test. Three tasks in a strict chain because they share one build tree.",
+  "integration": "pr",
+  "branchType": "fix",
+  "started": "2026-12-09T00:41:16Z",
+  "ended": "2026-12-09T17:47:19Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "89fae027-da32-405a-b178-252ad1ee0ec5",
+      "sir": "1.0.62",
+      "started": "2026-12-09T00:41:16Z",
+      "ended": "2026-12-09T00:43:13Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "49710b56-7063-4fa6-999d-4e871fcf4686",
+      "sir": "1.0.62",
+      "started": "2026-12-09T00:44:28Z",
+      "ended": "2026-12-09T01:02:54Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "e66d3360-9b3a-41f4-bf7f-122fd57f3ec6",
+      "sir": "1.0.62",
+      "started": "2026-12-09T01:05:03Z",
+      "ended": "2026-12-09T01:37:37Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "cffa96b5-ffdd-4069-a109-b80d72d5ba80",
+      "sir": "1.0.62",
+      "started": "2026-12-09T01:39:45Z",
+      "ended": "2026-12-09T17:47:19Z",
+      "outcome": "complete"
+    }
+  ],
+  "pushed": true,
+  "metrics": {
+    "userInteractions": 3,
+    "escalationsRaised": 0,
+    "reviewRounds": 0
+  }
+}

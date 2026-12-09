@@ -1,0 +1,89 @@
+{
+  "session": "20261209-0041-email-canonical-key",
+  "track": "standard",
+  "baseBranch": "main",
+  "createdAt": "2026-12-09T00:58:52Z",
+  "contracts": [
+    "contracts/C1-email-canonical-form.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Printable-ASCII email rule and one canonical form on Email (TryCreate, Rehydrate)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Domain/Policies/EmailPolicy.cs",
+        "src/DMAuth.Domain/ValueObjects/Email.cs",
+        "tests/DMAuth.Tests.Unit/Domain/Policies/EmailPolicyTests.cs",
+        "tests/DMAuth.Tests.Unit/Domain/ValueObjects/EmailTests.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "A [Theory] `Validate_WithCharacterOutsidePrintableAscii_ReturnsNonCompliant` in `EmailPolicyTests.cs` asserts, for each of exactly these seven inputs, `IsCompliant` false and a violation equal to `Email must contain only printable ASCII characters.` (C1 Validity rule): `\"user\\u200B@example.com\"`, `\"user\\u00A0@example.com\"`, `\"user\\uFEFF@example.com\"`, `\"\\uFF55ser@example.com\"`, `\"user\\u0001@example.com\"`, `\"user\\uD83D\\uDE00@example.com\"`, `\"us er@example.com\"`. Each offending character sits inside the address (before '@' or first), never at either end, so trimming cannot remove it. Shown able to fail: red at startRef (base `EmailPolicy` has no character rule), or with the character check deleted from `EmailPolicy.cs`; report the command and the failing case count.",
+        "`EmailPolicy.Validate(\"user@example.com\")` stays compliant with no violations: the existing `Validate_WithValidEmail_ReturnsCompliant` passes with its body unchanged (preserved; the diff of `EmailPolicyTests.cs` changes no line of that method).",
+        "A [Fact] `Validate_WithSurroundingWhitespace_ReturnsCompliant` asserts `EmailPolicy.Validate(\"  user@example.com \")` is compliant with no violations (C1: the policy judges the value with surrounding white space removed). Shown able to fail: inject into `EmailPolicy.cs` a character check over the untrimmed value; report command and failure.",
+        "A [Fact] `Constructor_WithSurroundingWhitespaceAndMixedCase_StoresTrimmedLowercaseValue` in `EmailTests.cs` asserts `new Email(\"  User@Example.com \").Value` is `\"user@example.com\"`. Red at startRef (base stores `\"  user@example.com \"`); report the command and failure.",
+        "A [Fact] `Constructor_WithZeroWidthSpace_ThrowsDomainException` asserts `new Email(\"user\\u200B@example.com\")` throws `DomainException` with message `Email must contain only printable ASCII characters.`. Red at startRef (base accepts it); report the command and failure.",
+        "A [Theory] `TryCreate_WithValidEmail_ReturnsTrueAndConstructorValue` asserts, for each of `\"user@example.com\"`, `\"User@Example.com\"`, `\"  User@Example.com \"`, that `Email.TryCreate` returns true, the out `Email` is non-null, and its `Value` equals `new Email(input).Value` (C1 O2; DoD3). Shown able to fail by an injection in `Email.cs` that makes `TryCreate` skip the trim; report site and failure.",
+        "A [Theory] `TryCreate_WithInvalidEmail_ReturnsFalseWithoutThrowing` asserts, for each of `null`, `\"\"`, `\"   \"`, `\"invalidemail.com\"`, `\"user\\u200B@example.com\"`, that `Email.TryCreate` returns false, the out `Email` is null, and no exception is thrown (C1 O2; DoD3). Shown able to fail by an injection in `Email.cs` that makes `TryCreate` call the throwing constructor unguarded; report site and failure.",
+        "A [Fact] `Rehydrate_WithStoredValueOutsidePrintableAscii_ReturnsEmailWithThatValue` asserts `Email.Rehydrate(\"us\\u00E9r@example.com\").Value` is `\"us\\u00E9r@example.com\"` with no exception (C1 O3). Shown able to fail by an injection in `Email.cs` that makes `Rehydrate` run `EmailPolicy.Validate`; report site and failure.",
+        "Encodes the backend discipline rule (Value objects and policies: 'Apply normalization (trimming, case folding) after the policy check passes, never before' and 'The value object constructor calls the policy and throws a DomainException'): in `Email.cs` the constructor and `TryCreate` pass the value exactly as received to `EmailPolicy.Validate`, and `Trim`/`ToLowerInvariant` are applied only on the compliant path. Checked by reading `Email.cs`.",
+        "Encodes the backend discipline rule (Value objects and policies: 'A policy is a static class with a single Validate method that returns a PolicyResult; it never throws'): `EmailPolicy` still declares exactly one public method, `Validate`, and the character rule adds no `throw` to `EmailPolicy.cs` (`grep -cw \"throw\" src/DMAuth.Domain/Policies/EmailPolicy.cs` prints 0; base 0; whole-word, so a doc comment saying the policy never throws does not count).",
+        "Encodes the C# style discipline rule (XML documentation comments: every public member and parameter documented, description on a new line indented two tabs after `///`): `TryCreate`, `Rehydrate` and each of their parameters carry XML doc comments in that layout; `Rehydrate`'s summary states that it skips validation and exists for loading stored values only; the `Email` constructor's summary states that it trims and lower-cases after validation.",
+        "Encodes the .NET tests discipline rules (Naming: `MethodName_Scenario_ExpectedResult`; Structure: `// Arrange`, `// Act`, `// Assert` comment lines in order): every test method this task adds follows both. Existing test methods in `EmailPolicyTests.cs` (7 [Fact]/[Theory] attributes at base, counted with `grep -c \"\\[Fact\\]\\|\\[Theory\\]\"`) and `EmailTests.cs` (8 at base, same command) are kept, none deleted and none with an assertion changed.",
+        "`dotnet build src/DM-Auth.sln` run from the worktree root reports `0 Warning(s)` and `0 Error(s)`.",
+        "`dotnet test src/DM-Auth.sln --no-build` run from the worktree root after that build exits 0 (base: 360 unit, 237 integration, all passing), with every test this task adds among those run."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Key LoginAccountRateLimitFilter on the canonical Email.Value",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Common/RateLimiting/LoginAccountRateLimitFilter.cs",
+        "tests/DMAuth.Tests.Integration/RateLimiting/LoginAccountRateLimitFilterTests.cs"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "acceptance": [
+        "In `LoginAccountRateLimitFilter.cs` the partition key passed to the limiter is the `Value` of the `Email` that `Email.TryCreate` (C1 O2) returned for the bound `LoginRequest.Email`. Checked by reading the file.",
+        "The filter holds no canonicalization of its own: `grep -oE '\\.(Trim|TrimStart|TrimEnd|ToLower|ToLowerInvariant|ToUpper|ToUpperInvariant)\\(' src/DMAuth.Web/Common/RateLimiting/LoginAccountRateLimitFilter.cs | wc -l` prints 0 (base 2, the `.Trim()` and `.ToLowerInvariant()` at lines 63-64). Control that must still fire: the same pattern over `src/DMAuth.Domain/ValueObjects/Email.cs` prints at least 1.",
+        "When `Email.TryCreate` returns false (null, empty, or invalid email), or no `LoginRequest` is bound, the filter acquires no lease and runs the action. Checked by reading the file.",
+        "The class XML summary describes the partition as the canonical email, naming `Email.Value` (a `<see cref>` to it), and no longer describes its own trimming: `grep -c \"trimmed and\" src/DMAuth.Web/Common/RateLimiting/LoginAccountRateLimitFilter.cs` prints 0 (base 1); the `_limiter` field summary no longer says `normalized email address` (`grep -c \"normalized email\"` on the same file prints 0, base 1).",
+        "The `OnActionExecutionAsync` XML summary states that a request whose email does not canonicalize (for which `Email.TryCreate` returns false) runs the action without consuming a permit. Checked by reading the file.",
+        "DoD5: a [Fact] `LoginAsync_WithZeroWidthSpaceEmailThreeTimesAndAccountPermitLimitOfOne_ReturnsBadRequestEachTime` in `LoginAccountRateLimitFilterTests.cs` (host built like the existing tests: `RateLimiting:LoginAccount:PermitLimit` 1, `WindowSeconds` 3600, each login from its own address through `RemoteAddressStartupFilter`) sends `\"zero-width\\u200B@example.com\"` three times and asserts each status is 400 BadRequest. Red step: run before changing the filter (at T2's startRef the base filter answers 400, 429, 429); report command and failure. Demonstrated discrimination: after the change, inject into the filter's non-canonical branch an acquisition keyed on the raw `loginRequest.Email` that answers 429 when refused; report site, command, failure and revert read-back.",
+        "DoD6: a [Fact] `LoginAsync_WithZeroWidthSpaceVariantOfRegisteredEmailAndAccountPermitLimitOfTwo_Returns400AndTakesNoAccountPermit` (limit 2, window 3600, per-request addresses as above) registers `zero-width-variant@example.com`, logs in with it (asserted not 429), logs in with `\"zero-width-variant\\u200B@example.com\"` (asserted 400 BadRequest), then logs in with the original twice: the first asserted not 429 and the second asserted 429. Reviewer-reproduced: inject at `src/DMAuth.Domain/Policies/EmailPolicy.cs` (T1's file) by deleting the printable-ASCII character check; the variant is then answered 401 and the test fails on the 400 assertion. Revert and read back before any other command.",
+        "Preserved, newly re-run: the 8 existing [Fact] methods in `LoginAccountRateLimitFilterTests.cs` (`grep -c \"\\[Fact\\]\"` prints 8 at base and 10 after this task) are kept with bodies unchanged and pass, including `LoginAsync_WithEmailsDifferingOnlyInCaseAndAccountPermitLimitOfTwo_RejectsTheThirdWith429` and `LoginAsync_WithEmailsDifferingOnlyInSurroundingWhitespaceAndAccountPermitLimitOfTwo_RejectsTheThirdWith429`, which show case and surrounding white space still fold into one key.",
+        "Encodes the .NET tests discipline rules (Naming: `MethodName_Scenario_ExpectedResult`; Structure: `// Arrange`, `// Act`, `// Assert` comment lines in order): both added tests follow them.",
+        "Encodes the C# style discipline rule (XML documentation comments: description on a new line indented two tabs after `///`, complete sentences ending with a period): every XML comment this task edits keeps that layout.",
+        "`dotnet build src/DM-Auth.sln` run from the worktree root reports `0 Warning(s)` and `0 Error(s)`.",
+        "`dotnet test src/DM-Auth.sln --no-build` run from the worktree root after that build exits 0, with both tests this task adds among those run."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Load stored emails through Email.Rehydrate in the User converter",
+      "agent": "sir-database-engineer",
+      "domain": "database",
+      "owns": [
+        "src/DMAuth.Infrastructure/Persistence/Configurations/UserConfiguration.cs",
+        "tests/DMAuth.Tests.Integration/Persistence/UserConfigurationTests.cs"
+      ],
+      "dependsOn": [
+        "T1",
+        "T2"
+      ],
+      "acceptance": [
+        "The `User.Email` value converter in `UserConfiguration.cs` reads with `Email.Rehydrate` (C1 O3) and still writes `email.Value`; no other property mapping, index, max length or requiredness in the file changes. Checked by reading the diff.",
+        "`Email.Rehydrate` has exactly one product caller: `grep -rlw Rehydrate src --include=*.cs` lists exactly two files, `src/DMAuth.Domain/ValueObjects/Email.cs` (the declaration) and `src/DMAuth.Infrastructure/Persistence/Configurations/UserConfiguration.cs` (base: no file).",
+        "DoD7: a new test class `UserConfigurationTests` in `tests/DMAuth.Tests.Integration/Persistence/UserConfigurationTests.cs` holds a [Fact] `FirstAsync_WithStoredEmailOutsidePrintableAscii_MaterializesUserWithStoredEmail` that, on SQLite through `PersistenceTestDatabase.CreateSqliteAsync`, seeds a user, overwrites that row's `Email` column with `\"us\\u00E9r@example.com\"` by raw SQL (bypassing the converter), reads the user back through a fresh context, and asserts no exception and `Email.Value` equal to `\"us\\u00E9r@example.com\"`. Red step at startRef (the converter's `new Email(value)` throws `DomainException` once T1's rule is in place); report command and failure.",
+        "Encodes the .NET tests discipline rules (Naming: `MethodName_Scenario_ExpectedResult` and class `<SourceType>Tests`; Structure: `// Arrange`, `// Act`, `// Assert` comment lines in order) for the added test. SQLite rather than the in-memory provider, because only a relational provider lets the row be written without the converter; precedent `tests/DMAuth.Tests.Integration/Persistence/DmAuthDbContextTests.cs`.",
+        "DoD8: `dotnet build src/DM-Auth.sln` run from the worktree root on the final tree reports `0 Warning(s)` and `0 Error(s)`.",
+        "DoD8: `dotnet test src/DM-Auth.sln --no-build` run from the worktree root after that build exits 0, reporting no failed test, a DMAuth.Tests.Unit total above 360 and a DMAuth.Tests.Integration total of at least 240 (237 at base plus the two T2 tests and this task's one)."
+      ]
+    }
+  ]
+}
