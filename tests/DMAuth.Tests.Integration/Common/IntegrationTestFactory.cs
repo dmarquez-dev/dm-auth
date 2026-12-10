@@ -34,9 +34,9 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 	/// <summary>
 	///		A self-signed RSA private key generated once per test session for JWT signing.
 	///		Shared across all factory instances so the key does not have to be re-generated
-	///		for every test class fixture.
+	///		for every test class fixture, and with test hosts built outside this factory's hierarchy.
 	/// </summary>
-	private static readonly string TestRsaPrivateKeyPem = CreateTestRsaKey();
+	internal static readonly string TestRsaPrivateKeyPem = CreateTestRsaKey();
 
 	private static string CreateTestRsaKey()
 	{
@@ -50,6 +50,11 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 		// UseSetting writes a host setting, which Program.cs's top-level configuration read
 		// sees before the builder is built; ConfigureAppConfiguration would apply too late.
 		builder.UseSetting("KeyVault:Enabled", "false");
+
+		// Put the test signing key into the host's configuration, so the host never reads
+		// Jwt:RsaPrivateKeyPem from the developer's user secrets and startup validation of the
+		// JWT settings sees a key. A test of an unset key clears it with UseSetting on a derived host.
+		builder.UseSetting("Jwt:RsaPrivateKeyPem", TestRsaPrivateKeyPem);
 
 		// The test host runs in the Development environment, whose appsettings file points
 		// Client:BaseUrl at the local SPA dev server. Pin the empty default appsettings.json

@@ -1,0 +1,51 @@
+{
+  "session": "20261210-0058-data-protection-hardening",
+  "updatedAt": "2026-12-10T18:19:41Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261210-0058-data-protection-hardening",
+  "branch": "fix/data-protection-hardening",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0; git status --porcelain empty afterwards"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 383 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 242 (DMAuth.Tests.Integration.dll), exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "0ec43cb", "model": "opus", "revisionRounds": 0, "commit": "5d59c5d" },
+    { "id": "T2", "status": "done", "startRef": "5d59c5d", "model": "opus", "revisionRounds": 0, "commit": "194e383" },
+    { "id": "T3", "status": "done", "startRef": "0ec43cb", "model": "opus", "revisionRounds": 0, "commit": "88a4afd" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How should the production Data Protection key ring be encrypted at rest?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "An RSA key in the existing Key Vault, via ProtectKeysWithAzureKeyVault from Azure.Extensions.AspNetCore.DataProtection.Keys with DefaultAzureCredential, as the configuration bootstrap does. The user creates the key and grants the API's managed identity the Key Vault Crypto Service Encryption User role on it before the PR merges; Gate 3 hands over the az commands (discussion.md D2).",
+      "options": [
+        {
+          "summary": "Key Vault RSA key via ProtectKeysWithAzureKeyVault",
+          "rationale": "Reuses the vault and DefaultAzureCredential the configuration bootstrap already uses; the key never leaves the vault.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Web/Program.cs"] }
+        },
+        {
+          "summary": "Key Vault certificate via ProtectKeysWithCertificate",
+          "rationale": "No new package, but the certificate and its private key must be loaded into the process and rotated by hand.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Defer encryption at rest",
+          "rationale": "Ships only the application name and settings validation now, leaving the key ring readable to anyone with table access.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 }
+}

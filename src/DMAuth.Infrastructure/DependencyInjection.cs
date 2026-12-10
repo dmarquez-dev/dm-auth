@@ -1,3 +1,4 @@
+using Azure.Identity;
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Settings;
 using DMAuth.Domain.Interfaces;
@@ -20,16 +21,24 @@ public static class DependencyInjection
 {
 	/// <summary>
 	///		Adds infrastructure services including the EF Core database context.
+	///		Configures the Data Protection key ring, which is named for the application and,
+	///		when Key Vault is enabled, encrypted with a Key Vault key.
+	///		Validates the JWT and OAuth settings at startup.
 	/// </summary>
 	/// <param name="services">
 	///		The service collection to register services into.
 	/// </param>
 	/// <param name="configuration">
-	///		The application configuration containing connection strings.
+	///		The application configuration containing connection strings, Key Vault,
+	///		JWT and OAuth settings.
 	/// </param>
 	/// <returns>
 	///		The service collection for chaining.
 	/// </returns>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when Key Vault is enabled and the Data Protection key identifier is not
+	///		the absolute https URI of a Key Vault key.
+	/// </exception>
 	public static IServiceCollection AddInfrastructure(
 		this IServiceCollection services,
 		IConfiguration configuration)
@@ -51,20 +60,83 @@ public static class DependencyInjection
 		services.AddScoped<IAuthorizationCodeRepository, AuthorizationCodeRepository>();
 		services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 
-		services.AddDataProtection()
-			.PersistKeysToDbContext<DmAuthDbContext>();
+		var dataProtectionBuilder = services.AddDataProtection()
+			.PersistKeysToDbContext<DmAuthDbContext>()
+			.SetApplicationName("DMAuth");
+
+		if (configuration.GetValue("KeyVault:Enabled", true))
+		{
+			dataProtectionBuilder.ProtectKeysWithAzureKeyVault(
+				GetDataProtectionKeyId(configuration),
+				new DefaultAzureCredential());
+		}
 
 		services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
 		services.AddScoped<ITokenService, TokenService>();
 
-		services.Configure<JwtSettings>(configuration.GetSection("Jwt"));
+		services.AddOptions<JwtSettings>()
+			.Bind(configuration.GetSection("Jwt"))
+			.Validate(
+				settings =>
+					!string.IsNullOrWhiteSpace(settings.RsaPrivateKeyPem),
+				"Jwt:RsaPrivateKeyPem must be set.")
+			.Validate(
+				settings =>
+					!string.IsNullOrWhiteSpace(settings.Issuer),
+				"Jwt:Issuer must be set.")
+			.Validate(
+				settings =>
+					!string.IsNullOrWhiteSpace(settings.Audience),
+				"Jwt:Audience must be set.")
+			.Validate(
+				settings =>
+					settings.AccessTokenExpiryMinutes >= 1,
+				"Jwt:AccessTokenExpiryMinutes must be at least 1.")
+			.Validate(
+				settings =>
+					settings.IdTokenExpiryMinutes >= 1,
+				"Jwt:IdTokenExpiryMinutes must be at least 1.")
+			.ValidateOnStart();
 		services.AddSingleton(provider =>
 			provider.GetRequiredService<IOptions<JwtSettings>>().Value);
 
-		services.Configure<OAuthSettings>(configuration.GetSection("OAuth"));
+		services.AddOptions<OAuthSettings>()
+			.Bind(configuration.GetSection("OAuth"))
+			.Validate(
+				settings =>
+					!string.IsNullOrWhiteSpace(settings.ClientIdPrefix),
+				"OAuth:ClientIdPrefix must be set.")
+			.ValidateOnStart();
 		services.AddSingleton(provider =>
 			provider.GetRequiredService<IOptions<OAuthSettings>>().Value);
 
 		return services;
+	}
+
+	/// <summary>
+	///		Reads the identifier of the Key Vault key that encrypts the Data Protection key ring.
+	/// </summary>
+	/// <param name="configuration">
+	///		The application configuration containing the key identifier.
+	/// </param>
+	/// <returns>
+	///		The absolute https URI of the Key Vault key.
+	/// </returns>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when the setting is missing, empty, not an absolute URI, or not an https URI.
+	/// </exception>
+	private static Uri GetDataProtectionKeyId(IConfiguration configuration)
+	{
+		var keyId = configuration["KeyVault:DataProtectionKeyId"];
+
+		if (string.IsNullOrEmpty(keyId)
+			|| !Uri.TryCreate(keyId, UriKind.Absolute, out var keyUri)
+			|| keyUri.Scheme != Uri.UriSchemeHttps)
+		{
+			throw new InvalidOperationException(
+				"KeyVault:DataProtectionKeyId must be the absolute https URI of a Key Vault key when KeyVault:Enabled is true.");
+		}
+
+		return keyUri;
 	}
 }
