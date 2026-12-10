@@ -24,13 +24,14 @@ public class RateLimitingSettingsTests
 	{
 		// Arrange
 		// Built from WebApplicationFactory directly, not IntegrationTestFactory, whose permit-limit
-		// overrides would mask the appsettings files. Only Key Vault and the database are replaced;
-		// no RateLimiting key is set by the test.
+		// overrides would mask the appsettings files. Only Key Vault, the signing key and the
+		// database are replaced; no RateLimiting key is set by the test.
 		var databaseName = Guid.NewGuid().ToString();
 		using var baseFactory = new WebApplicationFactory<Program>();
 		using var factory = baseFactory.WithWebHostBuilder(builder =>
 		{
 			builder.UseSetting("KeyVault:Enabled", "false");
+			builder.UseSetting("Jwt:RsaPrivateKeyPem", IntegrationTestFactory.TestRsaPrivateKeyPem);
 			builder.ConfigureTestServices(services =>
 			{
 				services.RemoveAll<DbContextOptions<DmAuthDbContext>>();
