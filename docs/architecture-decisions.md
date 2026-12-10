@@ -267,3 +267,54 @@ Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertific
 **Alternatives Considered:**
 - **Keep the Azure dev database and `kv-dmauth-dev`:** Rejected — keeps an Azure dependency and cost for local work, and the shared database can lag the migrations on a branch.
 - **Keep Docker Compose (ADR-009):** Rejected — a second setup path with SQL authentication and an SA password to manage, not covered by the setup script.
+
+---
+
+## ADR-011: Shared Windows VM with IIS and SQL Server Express, Defined as Bicep
+
+**Status:** Accepted
+
+**Context:**
+DM Auth's production environment was built by hand in `rg-dmauth` (West US 2): the API on App Service `app-dmauth-api` with plan `asp-dmauth-api`, the SPA on Static Web App `dm-auth-web`, the database `db-dmauth` on Azure SQL server `sql-dmauth`, the vault `kv-dmauth`, `appi-dmauth` with `log-dmauth`, and the GitHub OIDC identity `id-dmauth-api-github`. README's Deployment section described that App Service + Azure SQL + Static Web Apps layout at commit `aa9c627`. None of it was in the repository, so it could not be rebuilt or reviewed. DM Fitness, the other main application, needs hosting as well; by the user's account it paid about $50 a month for App Service with a custom domain. The aim is one host for the IIS sites and SQL Server of both applications, Azure services kept where they add value (Key Vault above all, ADR-008), and an environment rebuilt from the repository.
+
+Prices below are retail USD from the Azure Retail Prices API (`prices.azure.com`), read 2026-12-10. A monthly figure is the hourly price times 730 hours, the month the Azure pricing calculator assumes ([Microsoft Learn: Estimate costs with the Azure pricing calculator](https://learn.microsoft.com/azure/cost-management-billing/costs/pricing-calculator#build-an-estimate)).
+
+| Item | Hourly | Monthly |
+|---|---|---|
+| VM `Standard_B2s`, Windows | $0.0496 | $36.21 |
+| Standard static public IPv4 address | $0.005 | $3.65 |
+| E10 Standard SSD managed disk (the VM's OS disk) | — | $9.60 |
+| **Shared host, total** | | **$49.46** |
+| VM `Standard_B2s`, Linux (comparison) | $0.0416 | |
+| App Service plan B1, Linux (comparison) | $0.017 | $12.41 |
+| App Service plan B1, Windows (comparison) | $0.075 | $54.75 |
+
+Key Vault, Application Insights and Log Analytics are billed by usage in either layout and are left out of the comparison.
+
+**Decision:**
+Host DM Auth on one shared Windows VM, with the whole environment defined as Bicep:
+
+- DM Auth's API and SPA run as two IIS sites, `DMAuthApi` and `DMAuthSpa`, with two host names under the operator's own domain, both served over HTTPS on port 443 by SNI on one static public IP, on one shared Windows Server 2022 Datacenter: Azure Edition VM, `vm-shared` (`Standard_B2s`), in `rg-shared` (Gate 2 decision E4).
+- The same VM runs SQL Server 2025 Express, installed unattended by the `bootstrap-host` Run Command as the named instance `.\SQLEXPRESS` with Windows authentication only (Gate 2 decision E3). The API connects locally as `IIS APPPOOL\DMAuthApi`, a member of `db_datareader` and `db_datawriter` only; port 1433 is not opened.
+- Key Vault, Application Insights and Log Analytics stay Azure services. The VM's system-assigned identity holds `Key Vault Secrets User` on `kv-dmauth` and `Key Vault Crypto Service Encryption User` on its `dataprotection` key, so ADR-008's `DefaultAzureCredential` now resolves to the VM's managed identity.
+- Per-application resources live in `rg-dmauth`: the vault, `appi-dmauth` and the GitHub OIDC identity `id-dmauth-api-github`. Shared hosting lives in `rg-shared`: the network, the public IP, the VM and the `log-shared` workspace, which DM Fitness will share. The `bootstrap-dmauth` Run Command is a child of the VM and so lives in `rg-shared`.
+- The environment is defined as Bicep under `infra/`: the subscription-scope templates `infra/shared.bicep` and `infra/dmauth.bicep`, modules under `infra/modules/`, `.bicepparam` files that hold no secret (the VM password and the RDP source prefix come from environment variables), and the bootstrap scripts under `infra/scripts/`. [docs/deployment.md](deployment.md) is the runbook.
+- This supersedes the App Service + Azure SQL + Static Web Apps layout that README's Deployment section described at `aa9c627`.
+
+**Consequences:**
+- The operator now owns operating-system and SQL Server patching and the database backups that Azure SQL provided as a managed service. Windows updates install automatically by the OS; SQL Server updates and a backup schedule with copies off the VM are the operator's.
+- One VM is a single point of failure: a restart, a failed update or a full disk takes both sites and the database offline together, and DM Fitness will share that exposure.
+- RDP (TCP 3389) is open only to the administrator's address prefix, supplied at deployment time and never committed; only HTTP and HTTPS are open to everyone.
+- Certificates come from Let's Encrypt via win-acme, whose scheduled task renews them; a failed renewal is the operator's to notice. The HTTP-01 challenge needs port 80 open, and the HTTP to HTTPS redirects exempt `/.well-known/acme-challenge/`.
+- CI/CD is retooled in a later session. Until then the App Service and Static Web Apps workflows fail, the first deployment is manual (runbook steps 12 and 13), and the new OIDC identity has no role.
+- The move starts with empty data: nothing is exported from `db-dmauth`, users re-register, OAuth clients are registered again, and existing tokens and cookies stop working because the new vault holds a new JWT signing key and a new Data Protection key.
+- The shared host costs $49.46 a month for the VM, its IP and its disk, shared by DM Auth and DM Fitness; DM Fitness alone paid about $50 a month on App Service (the user's figure).
+- Each SQL Server 2025 Express database is limited to 50 GB ([Microsoft Learn: Editions and supported features of SQL Server 2025](https://learn.microsoft.com/sql/sql-server/editions-and-components-of-sql-server-2025?view=sql-server-ver17#scale-limits)).
+- The API's settings live on the `DMAuthApi` app pool and are owned by `bootstrap-dmauth`, which removes any other variable on each run; a new setting is a change to the script.
+
+**Alternatives Considered:**
+- **One shared Linux App Service plan with Azure SQL free databases:** A B1 Linux plan costs $0.017 an hour ($12.41 a month) and can host several apps; Basic and above support custom domains and free App Service managed certificates ([Microsoft Learn: Use a custom domain and a managed certificate](https://learn.microsoft.com/azure/app-service/tutorial-secure-domain-certificate#scale-up-your-app)). The Azure SQL free offer allows 10 free General Purpose databases per subscription, each with 100,000 vCore seconds of compute a month and no SLA, and a free database pauses after 15 minutes of inactivity ([Microsoft Learn: Azure SQL Database free tier](https://learn.microsoft.com/azure/azure-sql/database/free-tier?view=azuresql#considerations-and-limitations)). A Windows B1 plan costs $0.075 an hour ($54.75 a month). The Linux plan is the cheaper option for DM Auth alone; not taken because the user chose one host that centralises SQL Server and the IIS sites of DM Auth and DM Fitness, keeping Key Vault and the other Azure services (Gate 1).
+- **Keep Static Web Apps for the SPA:** The Free plan includes free, automatically renewing certificates and custom domains, with no SLA ([Microsoft Learn: Azure Static Web Apps hosting plans](https://learn.microsoft.com/azure/static-web-apps/plans)). Rejected (discussion D9): the SPA moves to IIS on the same VM, its security headers and fallback route move from `staticwebapp.config.json` to `infra/iis/dmauth-spa.web.config`, and the SPA no longer depends on a second hosting service and its own deployment workflow.
+- **SQL Server from the Marketplace:** Discussion D4 planned a Marketplace image with SQL Server 2022 Express on Windows Server 2022. `az vm image list-skus` for the offer `sql2022-ws2022` in westus2 listed `enterprise-gen2`, `sqldev-gen2`, `standard-gen2` and `web-gen2` on 2026-12-10: no Express image. Where the Marketplace lacks an edition, Microsoft Learn says to deploy a Windows-only VM and install it ([Microsoft Learn: SQL Server on Azure VMs FAQ](https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/frequently-asked-questions-faq?view=azuresql#is-there-a-free-edition-of-sql-server-available-on-azure-marketplace)). Of the editions that can be installed that way, SQL Server 2022 Express limits each database to 10 GB ([Microsoft Learn: Editions and supported features of SQL Server 2022](https://learn.microsoft.com/sql/sql-server/editions-and-components-of-sql-server-2022?view=sql-server-ver17#scale-limits)); the chosen SQL Server 2025 Express allows 50 GB per database ([Microsoft Learn: Editions and supported features of SQL Server 2025](https://learn.microsoft.com/sql/sql-server/editions-and-components-of-sql-server-2025?view=sql-server-ver17#scale-limits)) and supports Windows Server 2022 Datacenter: Azure Edition ([Microsoft Learn: Hardware and software requirements for SQL Server 2025](https://learn.microsoft.com/sql/sql-server/install/hardware-and-software-requirements-for-installing-sql-server-2025?view=sql-server-ver17#operating-system-support)). SQL Server 2022 Express was the recommended option; the user chose 2025 at Gate 2 (decision E3).
+- **A Linux VM:** A `Standard_B2s` Linux VM costs $0.0416 an hour against $0.0496 for Windows. Not taken: discussion D4 and D6 chose Windows Server so the sites run on IIS with the ASP.NET Core Hosting Bundle.
+- **Custom Script Extension for the bootstrap (discussion D6):** Only one version of the Windows Custom Script Extension can be on a VM at a time ([Microsoft Learn: Custom Script Extension for Windows](https://learn.microsoft.com/azure/virtual-machines/extensions/custom-script-windows#prerequisites)), so the host and DM Auth bootstraps would have to share one. Managed Run Commands are resources in the template and several can run on one VM ([Microsoft Learn: Run Command feature comparison](https://learn.microsoft.com/azure/virtual-machines/run-command-overview#compare-feature-support)). Chosen: the managed Run Commands `bootstrap-host` and `bootstrap-dmauth`, with each script inlined at compile time.

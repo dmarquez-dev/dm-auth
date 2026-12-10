@@ -297,7 +297,7 @@ The table below is the production source of these values. Development does not r
 | Key Vault secret name | Maps to `IConfiguration` key | Description |
 |---|---|---|
 | `Jwt--RsaPrivateKeyPem` | `Jwt:RsaPrivateKeyPem` | RSA 2048-bit private key (PEM-encoded) used to sign JWTs |
-| `ConnectionStrings--DmAuth` | `ConnectionStrings:DmAuth` | Azure SQL connection string |
+| `ConnectionStrings--DmAuth` | `ConnectionStrings:DmAuth` | SQL Server connection string; in production `Server=.\SQLEXPRESS;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True`, created by `infra/dmauth.bicep` |
 | `ConnectionStrings--ApplicationInsights` | `ConnectionStrings:ApplicationInsights` | Application Insights connection string |
 
 ### Non-secret settings
@@ -305,8 +305,8 @@ The table below is the production source of these values. Development does not r
 Three non-secret settings control the vault:
 
 - `KeyVault:Enabled` (default `true`) turns the Key Vault provider on; Development sets it to `false`.
-- `ConnectionStrings:KeyVault` is the vault URI, which `Program.cs` reads with `GetConnectionString("KeyVault")` when the vault is enabled; in production set it via the App Service Application Setting `ConnectionStrings__KeyVault`.
-- `KeyVault:DataProtectionKeyId` (default `""`) is the identifier of the Key Vault key that encrypts the ASP.NET Core Data Protection key ring, in the form `https://<vault>.vault.azure.net/keys/<name>` (a version segment may follow the name); in production set it via the App Service Application Setting `KeyVault__DataProtectionKeyId`. It is read only when `KeyVault:Enabled` is `true`; Development and the integration test host run with the vault disabled, so the setting is neither read nor validated there. When the vault is enabled and the setting is absent, empty, or not an absolute `https` URI, startup fails with an `InvalidOperationException` whose message is `KeyVault:DataProtectionKeyId must be the absolute https URI of a Key Vault key when KeyVault:Enabled is true.`
+- `ConnectionStrings:KeyVault` is the vault URI, which `Program.cs` reads with `GetConnectionString("KeyVault")` when the vault is enabled; in production it is set as the environment variable `ConnectionStrings__KeyVault` on the `DMAuthApi` IIS app pool (see [docs/deployment.md](docs/deployment.md)).
+- `KeyVault:DataProtectionKeyId` (default `""`) is the identifier of the Key Vault key that encrypts the ASP.NET Core Data Protection key ring, in the form `https://<vault>.vault.azure.net/keys/<name>` (a version segment may follow the name); in production it is set as the environment variable `KeyVault__DataProtectionKeyId` on the `DMAuthApi` IIS app pool. It is read only when `KeyVault:Enabled` is `true`; Development and the integration test host run with the vault disabled, so the setting is neither read nor validated there. When the vault is enabled and the setting is absent, empty, or not an absolute `https` URI, startup fails with an `InvalidOperationException` whose message is `KeyVault:DataProtectionKeyId must be the absolute https URI of a Key Vault key when KeyVault:Enabled is true.`
 
 ### Required startup settings
 
@@ -484,26 +484,7 @@ See [.sir/disciplines/client-tests.md](.sir/disciplines/client-tests.md) for the
 
 ## Deployment
 
-### Azure Resources Required
-
-- **Azure App Service** — hosts the .NET API
-- **Azure SQL Database** — production database
-- **Azure Key Vault** — RSA signing key storage and rotation
-- **Application Insights** — production logging and telemetry
-
-### Environment Variables (Production)
-
-All secrets are sourced from Key Vault at startup via `DefaultAzureCredential` (Managed Identity). The App Service Application Settings below are not secrets and are set on the App Service itself. Of them, `ConnectionStrings__KeyVault` and `KeyVault__DataProtectionKeyId` are the vault settings: the first bootstraps the vault, and without a valid second the API fails at startup (see [Non-secret settings](#non-secret-settings)):
-
-| Variable | Description |
-|----------|-------------|
-| `ConnectionStrings__KeyVault` | Production Key Vault URI (e.g. `https://dmauth-prod.vault.azure.net/`) |
-| `KeyVault__DataProtectionKeyId` | Identifier of the Key Vault key that encrypts the Data Protection key ring, in the form `https://<vault>.vault.azure.net/keys/<name>` |
-| `Jwt__Issuer` | Production issuer URL |
-| `Jwt__Audience` | Expected audience for access tokens |
-| `Cors__AllowedOrigins__0` | Production SPA URL |
-
-Ensure the App Service's system-assigned Managed Identity has the `Key Vault Secrets User` role on the production vault, and that the vault contains all three secrets listed in the [Key Vault Secrets](#key-vault-secrets) table above. The same identity also needs the `Key Vault Crypto Service Encryption User` role on the RSA key that `KeyVault__DataProtectionKeyId` names, which lets it wrap and unwrap the Data Protection key ring with that key.
+Production runs on one shared Windows Server VM in Azure: IIS serves the API (site `DMAuthApi`) and the SPA (site `DMAuthSpa`) under two host names, SQL Server Express on the same VM holds the database, and Key Vault and Application Insights remain Azure services. The environment is defined as Bicep under [`infra/`](infra/), and [docs/deployment.md](docs/deployment.md) is the runbook: prerequisites, deployment order, secret seeding, the API's settings, certificates, migrations, the first deployment and the post-deploy checks. The decision is recorded in ADR-011 of the [Architecture Decision Records](docs/architecture-decisions.md).
 
 ## Security
 
