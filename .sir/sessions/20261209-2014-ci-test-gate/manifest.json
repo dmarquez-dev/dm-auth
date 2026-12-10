@@ -1,0 +1,71 @@
+{
+  "session": "20261209-2014-ci-test-gate",
+  "createdAt": "2026-12-09T21:07:45Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Clear the four e2e lint errors so npm run lint reports 0 errors",
+      "agent": "sir-test-engineer",
+      "domain": "test",
+      "owns": [
+        "src/DMAuth.Client/tests/e2e/auth.spec.ts",
+        "src/DMAuth.Client/tests/e2e/profile.spec.ts",
+        "src/DMAuth.Client/tests/e2e/fixtures/auth.ts",
+        "src/DMAuth.Client/eslint.config.js"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Every command in this task runs with the worktree root as the working directory, after `npm ci --legacy-peer-deps --prefix src/DMAuth.Client` has installed the client's dependencies (that install writes no change to `src/DMAuth.Client/package-lock.json`; `.sir/lessons.md:8`). This criterion fixes the environment for the others and is met when that install exits 0.",
+        "`npm --prefix src/DMAuth.Client run lint` exits 0 and its summary line reads `✖ 8 problems (0 errors, 8 warnings)` (D5, backlog row 122's Verify). Base, measured at 5284c60 in the main checkout with the same command: `✖ 12 problems (4 errors, 8 warnings)`, exit 1; the 4 errors are auth.spec.ts 12:93, fixtures/auth.ts 46:11, profile.spec.ts 25:76 and 46:76. The unchanged 8 warnings (6 `Unused eslint-disable directive` from `src/DMAuth.Client/coverage/`, 2 `Compilation Skipped: Use of incompatible library` from `src/pages/ClientCreatePage.tsx` and `src/pages/ClientDetailPage.tsx`) are the control that no warning was suppressed or added.",
+        "No lint rule is disabled or weakened for production source (D5: nothing disabled project-wide). `node src/DMAuth.Client/node_modules/eslint/bin/eslint.js --config src/DMAuth.Client/eslint.config.js --print-config src/DMAuth.Client/src/main.tsx | sha256sum` prints `846a37730bfc848d739edf13487b8abfd32878bd87a59164cb1bc9854ad83129` — the hash of the effective config at 5284c60 (measured in the main checkout with this command; `--rule 'react-hooks/rules-of-hooks: off'` added to it changes the hash to `50af8ad0d7f8021b210b169313826d518b0d8902a746512185d96042abd2a4a6`, so one rule's change is visible).",
+        "The same command with `src/DMAuth.Client/vite.config.ts` in place of `src/DMAuth.Client/src/main.tsx` also prints `846a37730bfc848d739edf13487b8abfd32878bd87a59164cb1bc9854ad83129` (base value, same measurement), so any eslint override added is confined to `tests/e2e` and reaches no other TypeScript file.",
+        "The effective rules for e2e code differ from production source's in at most `react-hooks/rules-of-hooks` (the scoped override for Playwright's fixture `use` that D5 and backlog row 122 allow). `node -e \"const cp=require('child_process');const g=f=>JSON.parse(cp.execFileSync('node',['src/DMAuth.Client/node_modules/eslint/bin/eslint.js','--config','src/DMAuth.Client/eslint.config.js','--print-config',f]));const a=g('src/DMAuth.Client/src/main.tsx'),b=g('src/DMAuth.Client/tests/e2e/fixtures/auth.ts');console.log(Object.keys({...a.rules,...b.rules}).filter(k=>JSON.stringify(a.rules[k])!==JSON.stringify(b.rules[k])).join(',')||'none')\"` prints exactly `react-hooks/rules-of-hooks`: the error on Playwright's fixture `use` in `src/DMAuth.Client/tests/e2e/fixtures/auth.ts` is cleared by an `eslint.config.js` override, scoped to `tests/e2e/**/*.ts`, that turns off only that rule, and the fixture keeps its `use` parameter name (Gate 2 D4). Base at 5284c60, main checkout, same command: `none`.",
+        "No lint error is silenced by a comment: `grep -rl 'eslint-disable' src/DMAuth.Client/src src/DMAuth.Client/tests` prints nothing (base at 5284c60: nothing; predicate check: the same grep over `src/DMAuth.Client/coverage` prints 6 files, matching `.sir/lessons.md:16`).",
+        "The `freshUser` fixture still runs for the two profile tests that declared it without using it, so each still acts as an isolated new user rather than the shared storageState user (`.sir/sessions/20261209-2014-ci-test-gate/disciplines/test.md:332`: a test that mutates the signed-in user's display name or password takes the `freshUser` fixture). Read in `src/DMAuth.Client/tests/e2e/profile.spec.ts`: the tests 'updates the display name and shows success banner' and 'shows an error when the current password is wrong' each destructure `freshUser` in their fixture argument and reference it in their body; the lint error is cleared by using the value, not by dropping the fixture (this departs from backlog row 122's 'drop the unused freshUser parameters', which would move the display-name mutation onto the shared user).",
+        "The test 'registers a new account and redirects to login with success banner' in `src/DMAuth.Client/tests/e2e/auth.spec.ts` destructures only `page` (its unused `request` is removed); the three other auth.spec.ts tests that call `request.post` still destructure `request`.",
+        "The e2e suite still loads every test it had: `node src/DMAuth.Client/node_modules/@playwright/test/cli.js test --list --config src/DMAuth.Client/playwright.config.ts` exits 0 and ends `Total: 18 tests in 5 files` (base at 5284c60, main checkout, same command with absolute paths: `Total: 18 tests in 5 files`, exit 0). The suite itself is not run (D6: it needs a running API and database)."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Add the PR test workflow and gate both deploy workflows on the test suites",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/main_app-dmauth-api.yml",
+        ".github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "acceptance": [
+        "Every command in this task runs with the worktree root as the working directory, after `npm ci --legacy-peer-deps --prefix src/DMAuth.Client`. DUMP(<file>) below names this command, which parses a workflow with the client's installed js-yaml and prints its triggers, permissions, jobs and steps as JSON: `node -e \"const r=process.argv[1];const y=require(r+'/src/DMAuth.Client/node_modules/js-yaml');const d=y.load(require('fs').readFileSync(r+'/'+process.argv[2],'utf8'));const jobs={};for(const k of Object.keys(d.jobs)){const j=d.jobs[k];jobs[k]={runsOn:j['runs-on'],permissions:j.permissions,needs:j.needs,if:j.if,coe:j['continue-on-error'],uses:j.uses,with:j.with,secrets:j.secrets,defaults:j.defaults,steps:(j.steps||[]).map(s=>({uses:s.uses,run:s.run,wd:s['working-directory'],with:s.with,if:s.if,coe:s['continue-on-error']}))}}console.log(JSON.stringify({on:d.on,permissions:d.permissions,jobs:jobs}))\" . <file>`. DUMP exits 0 on each of `.github/workflows/ci.yml`, `.github/workflows/main_app-dmauth-api.yml` and `.github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml` (base at 5284c60: exits 0 on the two deploy files, fails ENOENT on ci.yml, which does not exist).",
+        "DUMP(.github/workflows/ci.yml) shows `on` holding `pull_request` with `branches` exactly `[\"main\"]` and holding no `push` trigger (D3).",
+        "DUMP(.github/workflows/ci.yml) shows top-level `permissions` exactly `{\"contents\":\"read\"}` and no job carrying its own `permissions` (D3).",
+        "ci.yml uses no secret and deploys nothing (D3): `grep -c -i -E 'secrets|azure' .github/workflows/ci.yml` prints 0 (control, same command at 5284c60 in the worktree: 10 on `.github/workflows/main_app-dmauth-api.yml`, 4 on `.github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml`).",
+        "DUMP(.github/workflows/ci.yml) shows exactly one job, with `runsOn` `ubuntu-latest`, so one status check names the gate (D3 'fails the job', D7 'the new job').",
+        "That job's steps include, in this relative order: `uses` `actions/checkout@v4`; `uses` `actions/setup-dotnet@v4` with `dotnet-version` `10.x`; a `run` of `dotnet build src/DM-Auth.sln -c Release` (or `--configuration Release`); a `run` of `dotnet test src/DM-Auth.sln -c Release --no-build` (D3; the same build and test commands as the API deploy workflow).",
+        "That job's steps include, in this relative order: `uses` `actions/setup-node` at `@v4` or a later major, `with` `node-version` `24`, `cache` `npm` and `cache-dependency-path` `src/DMAuth.Client/package-lock.json`; a `run` of exactly `npm ci --legacy-peer-deps` (`.sir/lessons.md:8`); a `run` of exactly `npm run lint`; a `run` of exactly `npm test` (D3; plain `npm test`, not `test:coverage`, because coverage targets are not enforced in CI per `.sir/sessions/20261209-2014-ci-test-gate/disciplines/test.md:300`). Each of the three npm runs has working directory `src/DMAuth.Client`, through the step's `wd` or the job's `defaults.run.working-directory`.",
+        "Any failing step fails its job in every workflow this task touches (D3, D4): `grep -c -E 'continue-on-error|if:' <file>` prints 0 for each of the three workflow files (base at 5284c60: 0 for both deploy files), and in DUMP of each file no `run` value contains a `||` fallback or a trailing `; true`.",
+        "No workflow runs Playwright (D6): `grep -c -i -E 'playwright|e2e' <file>` prints 0 for each of the three workflow files (base at 5284c60: 0 for both deploy files).",
+        "Backlog row 106's Verify: `grep -n 'pull_request' .github/workflows/*.yml` prints at least one line, from `.github/workflows/ci.yml` (base at 5284c60: prints nothing, exit 1).",
+        "API deploy workflow (D4, backlog row 14): DUMP(.github/workflows/main_app-dmauth-api.yml) shows job `build`'s steps as, in order, `actions/checkout@v4`, `actions/setup-dotnet@v4`, `dotnet build src/DM-Auth.sln --configuration Release`, a new `run` of `dotnet test src/DM-Auth.sln -c Release --no-build`, `dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o ${{env.DOTNET_ROOT}}/myapp`, `actions/upload-artifact@v4` — the base sequence (measured at 5284c60 with DUMP) with one step inserted after the build.",
+        "Backlog row 14's Verify for the API workflow: `grep -n -E 'dotnet test' .github/workflows/main_app-dmauth-api.yml` prints at least one line, and every line it prints is numbered lower than the number `grep -n 'dotnet publish src/DMAuth.Web' .github/workflows/main_app-dmauth-api.yml` prints (base at 5284c60: the first grep prints nothing; the publish run is at line 30).",
+        "The API workflow only gains lines: `git diff --numstat 5284c60 -- .github/workflows/main_app-dmauth-api.yml` (reviewer) prints a deleted-lines column of 0 and an added-lines column above 0; its triggers, its `deploy` job and every secret reference are therefore as at 5284c60.",
+        "SWA workflow test job (D4): DUMP(.github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml) shows a job other than `build_and_deploy_job` with `runsOn` `ubuntu-latest`, `permissions` exactly `{\"contents\":\"read\"}`, no `secrets` text anywhere in its dumped object, and steps in this relative order: `uses` `actions/checkout@v4`; `actions/setup-node` with the same `with` as in ci.yml (`node-version` `24`, `cache` `npm`, `cache-dependency-path` `src/DMAuth.Client/package-lock.json`); `run`s of exactly `npm ci --legacy-peer-deps`, `npm run lint` and `npm test`, each with working directory `src/DMAuth.Client`.",
+        "The SWA deploy is gated on that job: DUMP of the SWA workflow shows `build_and_deploy_job.needs` naming the test job, and `build_and_deploy_job.steps` equal to the base sequence `actions/checkout@v3`, `npm install @actions/core@1.6.0 @actions/http-client`, `actions/github-script@v6`, `Azure/static-web-apps-deploy@v1` with unchanged `with` blocks (measured at 5284c60 with DUMP), so Oryx's `app_location` is a fresh checkout with no `node_modules` left by the test steps.",
+        "Backlog row 14's Verify for the SWA workflow: `grep -n -E 'npm (run lint|test)' .github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml` prints at least two lines (one matching `npm run lint`, one matching `npm test`), and every line it prints is numbered lower than the line `grep -n 'Azure/static-web-apps-deploy@v1' .github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml` prints (base at 5284c60: the first grep prints nothing; the deploy `uses` is at line 33).",
+        "The SWA workflow only gains lines: `git diff --numstat 5284c60 -- .github/workflows/azure-static-web-apps-purple-island-0b65ca11e.yml` (reviewer) prints a deleted-lines column of 0 and an added-lines column above 0.",
+        "The workflows' .NET commands pass locally on the final tree: `dotnet build src/DM-Auth.sln -c Release` exits 0 with 0 warnings and 0 errors (base at 5284c60, worktree, orchestrator: exit 0, 0 warnings, 0 errors).",
+        "`dotnet test src/DM-Auth.sln -c Release --no-build`, run once directly after that build (the run-after-the-build reading, `.sir/lessons.md:31`; a failure is reported with the failing test names, never re-run away), exits 0 with Unit 382 passed and Integration 242 passed (base at 5284c60, worktree, orchestrator: the same figures).",
+        "The workflows' install command works on the lock file as committed: `npm ci --legacy-peer-deps --prefix src/DMAuth.Client` exits 0.",
+        "That install leaves the lock file as committed: `git diff --quiet 5284c60 -- src/DMAuth.Client/package-lock.json` (reviewer) exits 0.",
+        "`npm --prefix src/DMAuth.Client test` exits 0 reporting 17 test files and 160 tests passed, 0 failed (base at 5284c60, main checkout, orchestrator: the same figures). Client lint on the final tree is T1's criterion; this task changes no client file."
+      ]
+    }
+  ]
+}

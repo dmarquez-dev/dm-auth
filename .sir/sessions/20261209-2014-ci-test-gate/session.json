@@ -1,0 +1,49 @@
+{
+  "id": "20261209-2014-ci-test-gate",
+  "name": "ci-test-gate",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "branchType": "chore",
+  "integration": "pr",
+  "started": "2026-12-09T20:14:08Z",
+  "ended": "2026-12-09T22:42:37Z",
+  "brief": "Put an automated test gate in front of main. A new GitHub Actions workflow runs on every pull request to main with read-only permissions and no secrets: it builds src/DM-Auth.sln, runs dotnet test on it, and runs npm ci --legacy-peer-deps, npm run lint and npm test for src/DMAuth.Client, failing on any error. The two deploy workflows (API App Service and Static Web Apps) gain the same tests before they publish or deploy, so a push to main that fails tests does not reach production. The four existing e2e lint errors are fixed in place, without disabling rules project-wide, so lint reports 0 errors and can gate. Playwright e2e stays out of CI. Making the job a required status check on main, and confirming the PR's own workflow run passes, are human checks at Gate 3. Closes backlog rows RP-003, RP-004 and the e2e lint row.",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "5ced53af-77bd-444b-a795-d590f0cb7ae3",
+      "sir": "1.0.62",
+      "started": "2026-12-09T20:14:08Z",
+      "ended": "2026-12-09T20:46:27Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "999f204e-696d-49f9-99b1-eaeb53f1485b",
+      "sir": "1.0.62",
+      "started": "2026-12-09T20:47:36Z",
+      "ended": "2026-12-09T21:17:30Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "be5459fc-73a1-47b1-b248-dde2a6892949",
+      "sir": "1.0.62",
+      "started": "2026-12-09T21:18:19Z",
+      "ended": "2026-12-09T21:34:43Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "f0be0c97-0f8f-4d1d-b106-cef2c137230a",
+      "sir": "1.0.62",
+      "started": "2026-12-09T21:37:04Z",
+      "ended": "2026-12-09T22:42:37Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 },
+  "pushed": true
+}

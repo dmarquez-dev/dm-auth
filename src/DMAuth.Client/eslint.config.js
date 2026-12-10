@@ -20,4 +20,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Playwright fixtures receive a callback named `use`, which the react-hooks
+    // plugin mistakes for React's `use` hook. Scoped to e2e code only; the leading
+    // `**/` lets the pattern match whether eslint runs from this folder or the repo root.
+    files: ['**/tests/e2e/**/*.ts'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+    },
+  },
 ])
