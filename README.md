@@ -302,7 +302,18 @@ The table below is the production source of these values. Development does not r
 
 ### Non-secret settings
 
-Two non-secret settings control the vault. `KeyVault:Enabled` (default `true`) turns the Key Vault provider on; Development sets it to `false`. `ConnectionStrings:KeyVault` is the vault URI, which `Program.cs` reads with `GetConnectionString("KeyVault")` when the vault is enabled; in production set it via the App Service Application Setting `ConnectionStrings__KeyVault`.
+Three non-secret settings control the vault:
+
+- `KeyVault:Enabled` (default `true`) turns the Key Vault provider on; Development sets it to `false`.
+- `ConnectionStrings:KeyVault` is the vault URI, which `Program.cs` reads with `GetConnectionString("KeyVault")` when the vault is enabled; in production set it via the App Service Application Setting `ConnectionStrings__KeyVault`.
+- `KeyVault:DataProtectionKeyId` (default `""`) is the identifier of the Key Vault key that encrypts the ASP.NET Core Data Protection key ring, in the form `https://<vault>.vault.azure.net/keys/<name>` (a version segment may follow the name); in production set it via the App Service Application Setting `KeyVault__DataProtectionKeyId`. It is read only when `KeyVault:Enabled` is `true`; Development and the integration test host run with the vault disabled, so the setting is neither read nor validated there. When the vault is enabled and the setting is absent, empty, or not an absolute `https` URI, startup fails with an `InvalidOperationException` whose message is `KeyVault:DataProtectionKeyId must be the absolute https URI of a Key Vault key when KeyVault:Enabled is true.`
+
+### Required startup settings
+
+The API validates its JWT and OAuth settings when it starts and fails at startup, with an `OptionsValidationException` naming each failing value, unless:
+
+- `Jwt:RsaPrivateKeyPem`, `Jwt:Issuer`, `Jwt:Audience` and `OAuth:ClientIdPrefix` are set (a whitespace-only value counts as unset), and
+- `Jwt:AccessTokenExpiryMinutes` and `Jwt:IdTokenExpiryMinutes` are each at least `1`.
 
 Non-sensitive settings kept in `appsettings.json`:
 
@@ -324,7 +335,8 @@ Non-sensitive settings kept in `appsettings.json`:
     "KeyVault": ""
   },
   "KeyVault": {
-    "Enabled": true
+    "Enabled": true,
+    "DataProtectionKeyId": ""
   }
 }
 ```
@@ -481,16 +493,17 @@ See [.sir/disciplines/client-tests.md](.sir/disciplines/client-tests.md) for the
 
 ### Environment Variables (Production)
 
-All secrets are sourced from Key Vault at startup via `DefaultAzureCredential` (Managed Identity). The only App Service Application Setting needed to bootstrap the vault is:
+All secrets are sourced from Key Vault at startup via `DefaultAzureCredential` (Managed Identity). The App Service Application Settings below are not secrets and are set on the App Service itself. Of them, `ConnectionStrings__KeyVault` and `KeyVault__DataProtectionKeyId` are the vault settings: the first bootstraps the vault, and without a valid second the API fails at startup (see [Non-secret settings](#non-secret-settings)):
 
 | Variable | Description |
 |----------|-------------|
 | `ConnectionStrings__KeyVault` | Production Key Vault URI (e.g. `https://dmauth-prod.vault.azure.net/`) |
+| `KeyVault__DataProtectionKeyId` | Identifier of the Key Vault key that encrypts the Data Protection key ring, in the form `https://<vault>.vault.azure.net/keys/<name>` |
 | `Jwt__Issuer` | Production issuer URL |
 | `Jwt__Audience` | Expected audience for access tokens |
 | `Cors__AllowedOrigins__0` | Production SPA URL |
 
-Ensure the App Service's system-assigned Managed Identity has the `Key Vault Secrets User` role on the production vault, and that the vault contains all three secrets listed in the [Key Vault Secrets](#key-vault-secrets) table above.
+Ensure the App Service's system-assigned Managed Identity has the `Key Vault Secrets User` role on the production vault, and that the vault contains all three secrets listed in the [Key Vault Secrets](#key-vault-secrets) table above. The same identity also needs the `Key Vault Crypto Service Encryption User` role on the RSA key that `KeyVault__DataProtectionKeyId` names, which lets it wrap and unwrap the Data Protection key ring with that key.
 
 ## Security
 
