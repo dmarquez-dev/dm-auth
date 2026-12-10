@@ -1,0 +1,49 @@
+{
+  "id": "20261210-0058-data-protection-hardening",
+  "name": "data-protection-hardening",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "branchType": "fix",
+  "integration": "pr",
+  "brief": "Harden the API's ASP.NET Core Data Protection setup and its token settings. When Key Vault is enabled, the key ring persisted to the DataProtectionKeys table is encrypted at rest with an RSA key in the existing Key Vault (ProtectKeysWithAzureKeyVault, DefaultAzureCredential), and startup fails clearly when the key identifier setting is missing. Every environment sets the application name DMAuth, so existing cookies and antiforgery tokens are invalidated once. JwtSettings and OAuthSettings are bound with AddOptions().Bind().Validate().ValidateOnStart(), so an unset RSA private key, issuer or audience fails startup with OptionsValidationException instead of the first token request. Integration tests on the WebApplicationFactory host cover both changes, and README names the new production setting and the Key Vault role. Closes backlog rows IW-006 and IW-015 from the codebase audit; post-deploy observations go to backlog human-check rows.",
+  "started": "2026-12-10T00:57:19Z",
+  "ended": "2026-12-10T18:26:44Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "70d9ff49-f0c5-4844-a0ad-9f95246c42c5",
+      "sir": "1.0.62",
+      "started": "2026-12-10T00:57:19Z",
+      "ended": "2026-12-10T01:02:15Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "d839303b-ff25-4b36-807f-92baf1654dee",
+      "sir": "1.0.62",
+      "started": "2026-12-10T01:03:15Z",
+      "ended": "2026-12-10T17:46:26Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "fd62a872-0120-401e-a5e5-503f6742fa4a",
+      "sir": "1.0.62",
+      "started": "2026-12-10T17:48:15Z",
+      "ended": "2026-12-10T18:13:20Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "326f2a12-0697-4681-9387-5f09033aa6e4",
+      "sir": "1.0.62",
+      "started": "2026-12-10T18:14:54Z",
+      "ended": "2026-12-10T18:26:44Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 },
+  "pushed": true
+}
