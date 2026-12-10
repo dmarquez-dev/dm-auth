@@ -21,7 +21,9 @@ public static class RedirectUriPolicy
 			return PolicyResult.NonCompliant(["Redirect URI cannot be empty."]);
 		}
 
-		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+		// On Unix a rooted path such as "/relative/path" parses as a file: URI,
+		// so a file URI is treated the same as a value that does not parse.
+		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.IsFile)
 		{
 			return PolicyResult.NonCompliant(["Redirect URI must be a valid absolute URI."]);
 		}

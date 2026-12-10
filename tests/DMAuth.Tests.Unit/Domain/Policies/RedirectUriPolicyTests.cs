@@ -51,6 +51,7 @@ public class RedirectUriPolicyTests
 	[Theory]
 	[InlineData("not-a-uri")]
 	[InlineData("/relative/path")]
+	[InlineData("file:///relative/path")]
 	public void Validate_WithInvalidUri_ReturnsNonCompliant(string value)
 	{
 		var result = RedirectUriPolicy.Validate(value);
