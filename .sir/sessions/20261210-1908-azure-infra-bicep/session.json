@@ -1,0 +1,49 @@
+{
+  "id": "20261210-1908-azure-infra-bicep",
+  "name": "azure-infra-bicep",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "branchType": "feat",
+  "integration": "pr",
+  "started": "2026-12-10T19:08:50Z",
+  "ended": "2026-12-14T17:32:04Z",
+  "brief": "Codify DM Auth's Azure environment as Bicep so it can be rebuilt from the repository. Subscription-scope templates create rg-shared (VNet, NSG with RDP limited to an admin IP, static public IP, a Windows Server VM running IIS and SQL Server Express, shared Log Analytics) and a fresh rg-dmauth (RBAC Key Vault with a Data Protection key, workspace-based Application Insights, the GitHub OIDC identity and its federated credential, the VM identity's vault roles). A Custom Script Extension bootstrap installs IIS, URL Rewrite, the .NET Hosting Bundle and SQL Server Express, and creates the API and SPA sites (the SPA's security headers and fallback move from Static Web Apps to a web.config), the DMAuth database and a Windows-authenticated login for the API's app pool. ADR-011 records VM hosting over App Service and Azure SQL, with prices read from the Azure Retail Prices API. docs/deployment.md is the runbook: teardown of the old rg-dmauth and purge of kv-dmauth, deploy order, DNS and certificates, Key Vault secrets, IIS settings, migrations, a manual first deployment, and post-deploy checks. No Azure resource is created or deleted and no application code changes; CI/CD for IIS is the next session.",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "c88a73d1-db73-4a63-9cb1-14b1a57aa4c0",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-10T19:08:50Z",
+      "ended": "2026-12-10T19:13:47Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "78a55c77-fe3d-4e96-99c8-4c60d061a295",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-10T19:31:47Z",
+      "ended": "2026-12-10T20:15:04Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "1fedfb14-876b-4f70-a30e-c93c8c116b73",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-10T20:16:46Z",
+      "ended": "2026-12-10T22:59:26Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "2b4de56d-7bf8-43b1-a685-6fdb91bac9ef",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-10T23:01:38Z",
+      "ended": "2026-12-14T17:32:04Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 5, "reviewRounds": 5 },
+  "pushed": true
+}
