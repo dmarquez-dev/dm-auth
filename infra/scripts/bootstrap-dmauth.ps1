@@ -14,7 +14,9 @@
 	It never creates or removes an https binding: the runbook's win-acme step owns those.
 
 	Protocol: each completed step writes "[OK] <step>"; a failure writes "[FAIL] <step>: <reason>"
-	and exits 1. The transcript is C:\ProgramData\DMBootstrap\bootstrap-dmauth.log.
+	and exits 1. The transcript is C:\ProgramData\DMBootstrap\bootstrap-dmauth.log; when that
+	directory does not exist the script fails at step "log" before changing anything, and leaves it
+	to bootstrap-host to create.
 	This file is ASCII only: Windows PowerShell 5.1 misreads non-ASCII text in a BOM-less script.
 
 .PARAMETER ApiHostName
@@ -197,7 +199,7 @@ trap {
 	Stop-WithFailure -Step 'bootstrap-dmauth' -Reason $_.Exception.Message
 }
 
-# Prerequisites are read before anything on the VM changes, the log directory included.
+# Prerequisites are read before anything on the VM changes, the transcript included.
 $missingPrerequisites = New-Object System.Collections.Generic.List[string]
 $iisPresent = ($null -ne (Get-Service -Name 'W3SVC' -ErrorAction SilentlyContinue)) -and (Test-Path -LiteralPath $WebAdministrationPath)
 if (-not $iisPresent) {
@@ -239,10 +241,12 @@ if ($null -eq (Get-Service -Name $SqlServiceName -ErrorAction SilentlyContinue))
 	$missingPrerequisites.Add("SQL Server Express (service $SqlServiceName)")
 }
 
+# The log directory is never created here: bootstrap-host creates it restricted to SYSTEM and
+# Administrators, and one created here would inherit C:\ProgramData's permissions.
+if (-not (Test-Path -LiteralPath $LogDirectory)) {
+	Stop-WithFailure -Step 'log' -Reason "$LogDirectory does not exist; run the shared deployment (bootstrap-host) first"
+}
 try {
-	if (-not (Test-Path -LiteralPath $LogDirectory)) {
-		New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
-	}
 	Start-Transcript -Path $LogPath -Append | Out-Null
 	$script:TranscriptStarted = $true
 }
