@@ -1,0 +1,138 @@
+{
+  "session": "20261210-1908-azure-infra-bicep",
+  "updatedAt": "2026-12-13T05:12:52Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261210-1908-azure-infra-bicep",
+  "branch": "feat/azure-infra-bicep",
+  "verification": [
+    {
+      "command": "az bicep build --file <template> --stdout",
+      "runnable": true,
+      "probe": "\"$schema\": \"https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#\", (run on a scratch subscription-scope file; infra/ does not exist at the base)"
+    },
+    {
+      "command": "az bicep lint --file <template>",
+      "runnable": true,
+      "probe": "Warning no-unused-params: Parameter \"unusedProbe\" is declared but never used. (must-warn control file in scratch)"
+    },
+    {
+      "command": "pwsh [System.Management.Automation.Language.Parser]::ParseFile(<script>, [ref]$null, [ref]$errors); $errors.Count",
+      "runnable": true,
+      "probe": "parse errors: 2 (must-fail control 'Write-Output (', PowerShell 7.6.3)"
+    },
+    {
+      "command": "pwsh Invoke-ScriptAnalyzer -Path <script>",
+      "runnable": false,
+      "probe": "re-probed at 27e7ba4 (Gate 3): Get-Module -ListAvailable PSScriptAnalyzer lists no module, count=0 (module not installed)"
+    },
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": false,
+      "probe": "re-probed at 27e7ba4 (Gate 3): 'eslint' is not recognized as an internal or external command, operable program or batch file. (no node_modules in the worktree)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 2, "startRef": "aa9c627e5848a95097483a6b8c296d040eefa9c8", "model": "opus", "commit": "5f23d6a70cc27add49526d4d4629503597cf5d54", "note": "First commit f523c90; Gate 3 fix-now (D2 download-directory ACL, D3 structural signer check) took revision rounds 1-2 and was committed as 5f23d6a." },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "aa9c627e5848a95097483a6b8c296d040eefa9c8", "model": "opus", "commit": "ea844e95c6ed51182772db526d3f4d59ce750f38" },
+    { "id": "T3", "status": "done", "revisionRounds": 2, "startRef": "ea844e95c6ed51182772db526d3f4d59ce750f38", "model": "opus", "commit": "57c92c8732c631fa4cb3cb066bbc4933b146057b", "note": "First commit 27e7ba4; Gate 3 fix-now N1, N2 (revision round 1) and N4 (revision round 2) committed as c1ca6ec. Round-4 review raised contradicts C1, decided at Gate 3 as D13 (option 1, rmdir /s /q); revision round 3, past the two-round cap on the user's answer, committed as 57c92c8. Round-5 review passed with one advisory (N5). revisionRounds stays 2 because state.schema.json caps it there (maximum 2); the third revision round is recorded here and counted in metrics.reviewRounds." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Where is the SPA served once the App Service environment is replaced: IIS on the shared VM, or Static Web Apps kept?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "IIS on the shared VM. The staticwebapp.config.json security headers and SPA fallback move to IIS configuration; retiring the SWA workflow belongs to the CI/CD session (discussion D9)."
+    },
+    {
+      "id": "E2",
+      "question": "Is any data carried from db-dmauth into the fresh environment, or does it start empty?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Start empty: no export; users re-register and clients are registered again; new Key Vault means new JWT signing and Data Protection keys (discussion D10)."
+    },
+    {
+      "id": "E3",
+      "question": "Gate 1's D4 chose the SQL Server 2022 Express on Windows Server 2022 Marketplace image, but no Marketplace offer lists an Express SKU in westus2. Which SQL Server does the shared VM run?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "SQL Server 2025 Express installed unattended by bootstrap-host on the Windows Server 2022 Datacenter Azure Edition image (the second option, chosen over the recommended 2022 Express). Applied before the freeze to C1.5 item 4 (SQL2025-SSEI-Expr.exe, ProductMajorVersion 17) and T1.17, T3.26, T3.28.",
+      "options": [
+        {
+          "summary": "Windows Server 2022 Datacenter Azure Edition image, SQL Server 2022 Express installed unattended by the bootstrap",
+          "rationale": "Keeps Gate 1's version, edition and free licence; Microsoft Learn's documented route when the Express image is not offered.",
+          "evidence": { "kind": "external", "sources": ["az vm image list-skus --location westus2 --publisher MicrosoftSQLServer --offer sql2022-ws2022 (2026-12-10): enterprise-gen2, sqldev-gen2, standard-gen2, web-gen2", "https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/frequently-asked-questions-faq"] }
+        },
+        {
+          "summary": "Same Windows image, SQL Server 2025 Express installed by the bootstrap",
+          "rationale": "Free licence with a 50 GB per-database limit instead of 10 GB, more room for two applications' databases; a newer major version than Gate 1 chose.",
+          "evidence": { "kind": "external", "sources": ["https://learn.microsoft.com/azure/azure-sql/virtual-machines/windows/pricing-guidance"] }
+        },
+        {
+          "summary": "sql2022-ws2022 web-gen2 Marketplace image (SQL Server Web edition)",
+          "rationale": "SQL preinstalled by the image, no install step in the bootstrap, but the Web licence is charged per hour on top of the VM.",
+          "evidence": { "kind": "external", "sources": ["az vm image list-skus --location westus2 --publisher MicrosoftSQLServer --offer sql2022-ws2022 (2026-12-10)"] }
+        }
+      ]
+    },
+    {
+      "id": "E4",
+      "question": "How are the SPA and API addressed on the VM, and where do their HTTPS certificates come from, given Let's Encrypt is unreliable for cloudapp.azure.com names?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "The user's own domain: SPA and API on two subdomains, both on 443 by SNI on the one public IP, Let's Encrypt via win-acme (the recommended option, as drafted); placeholders auth.example.com and api.auth.example.com until the runbook replaces them.",
+      "options": [
+        {
+          "summary": "Custom domain now: SPA and API on two subdomains, both on 443 by SNI on the one public IP, Let's Encrypt certificates via win-acme",
+          "rationale": "Reliable certificates, standard ports, same-site cookies, mirrors today's two-origin configuration with no app change; the user registers a domain and adds two A records.",
+          "evidence": { "kind": "external", "sources": ["https://community.letsencrypt.org/t/hitting-rate-limit-for-swedencentral-cloudapp-azure-com/217855", "https://publicsuffix.org/list/public_suffix_list.dat (no cloudapp.azure.com entry, 2026-12-10)", "src/DMAuth.Web/Program.cs", "src/DMAuth.Client/src/api/client.ts"] }
+        },
+        {
+          "summary": "No domain yet: two cloudapp.azure.com labels on two static public IPs, win-acme",
+          "rationale": "No registrar needed and standard ports, but a second IP (about $3.65/month) and Let's Encrypt may refuse issuance under the shared azure.com limit.",
+          "evidence": { "kind": "external", "sources": ["https://community.letsencrypt.org/t/rate-limit-issue-with-cloudapp-azure-com/217156", "https://prices.azure.com/api/retail/prices (Standard IPv4 Static Public IP $0.005/h, 2026-12-10)"] }
+        },
+        {
+          "summary": "No domain yet: one cloudapp.azure.com label, SPA on 443 and API on 8443, one certificate",
+          "rationale": "One IP and one certificate, but OAuth clients call a non-standard port and the same rate-limit risk applies.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E5",
+      "taskId": "T3",
+      "question": "T3 criterion 20 says the runbook names a missing Data Protection key role's failure as 'startup failure in the bootstrap log or the API returning 500.30', but the code keeps the API running with an unreadable key ring (sign-in fails with 500 instead). How should criterion 20 be amended?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Amend criterion 20 and have the runbook also name the startup-time signal for the missing Data Protection key role (a key-ring load error logged at startup in Application Insights, alongside the sign-in 500), correcting the Windows Application log pointer at docs/deployment.md:412 (the recommended option). Applied as amendment A1; T3 re-dispatched.",
+      "options": [
+        {
+          "summary": "Amend criterion 20 and have the runbook also name the startup-time signal for the DP-role case: a key-ring load error logged at API startup in Application Insights, alongside the sign-in 500",
+          "rationale": "Keeps the criterion's intent that the operator learns of the failure at startup without claiming a 500.30, and corrects docs/deployment.md:412, which points the operator at the Windows Application log where Serilog does not write.",
+          "evidence": { "kind": "external", "sources": ["https://github.com/dotnet/aspnetcore/blob/main/src/DataProtection/DataProtection/src/Internal/DataProtectionHostedService.cs", "src/DMAuth.Web/Program.cs", "src/DMAuth.Web/appsettings.json"] }
+        },
+        {
+          "summary": "Amend criterion 20 to accept the runbook's split as written; no change to the work",
+          "rationale": "Missing secrets or Secrets User role give 500.30 at startup; a missing crypto role leaves the API running and sign-in returns 500, which matches the code; the log-location advisory stays open for Gate 3.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Infrastructure/DependencyInjection.cs", "src/DMAuth.Web/Program.cs", ".sir/lessons.md"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E5",
+      "artifact": "manifest.json",
+      "before": "T3.20: names the failure it would show if the Data Protection key role or the vault secrets were missing (startup failure in the bootstrap log or the API returning 500.30).",
+      "after": "T3.20: missing vault secrets or Secrets User role fail startup (500.30); a missing Crypto Service Encryption User role leaves the API running, logs a key-ring load error at startup to Application Insights, and makes sign-in return 500; no pointer to the Windows Application log for the API's own entries.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 5, "reviewRounds": 5 }
+}
