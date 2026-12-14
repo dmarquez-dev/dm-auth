@@ -1,0 +1,136 @@
+# Builds, tests and publishes the API, stages the package in the private blob container,
+# and deploys it to IIS on vm-shared through the managed Run Command deploy-dmauth-api,
+# which runs infra/scripts/deploy-dmauth.ps1 from the commit being deployed.
+
+name: Deploy API
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build with dotnet
+        run: dotnet build src/DM-Auth.sln -c Release
+
+      - name: Test with dotnet
+        run: dotnet test src/DM-Auth.sln -c Release --no-build
+
+      - name: Publish API
+        run: dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o "$RUNNER_TEMP/api-publish"
+
+      - name: Zip the publish output with its files at the archive root
+        run: |
+          publish_dir="$RUNNER_TEMP/api-publish"
+          test -f "$publish_dir/web.config"
+          test -f "$publish_dir/DMAuth.Web.dll"
+          (cd "$publish_dir" && zip -r -q -X "$RUNNER_TEMP/api.zip" .)
+
+      - name: Upload the package for the deploy job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-package
+          path: ${{ runner.temp }}/api.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to vm-shared
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Check out the commit being deployed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-package
+          path: ${{ runner.temp }}/package
+
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Upload the package to staging storage
+        id: upload
+        env:
+          PACKAGE_PATH: ${{ runner.temp }}/package/api.zip
+        run: |
+          blob_name="api/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
+          package_sha256="$(sha256sum "$PACKAGE_PATH" | cut -d ' ' -f 1)"
+          az storage blob upload --auth-mode login --account-name stdmauthdeploy --container-name deploy-packages \
+            --name "$blob_name" --file "$PACKAGE_PATH" --only-show-errors --output none
+          echo "package-url=https://stdmauthdeploy.blob.core.windows.net/deploy-packages/${blob_name}" >> "$GITHUB_OUTPUT"
+          echo "package-sha256=${package_sha256}" >> "$GITHUB_OUTPUT"
+
+      - name: Run the deploy script on vm-shared
+        id: run-command
+        env:
+          PACKAGE_URL: ${{ steps.upload.outputs.package-url }}
+          PACKAGE_SHA256: ${{ steps.upload.outputs.package-sha256 }}
+        run: |
+          location="$(az vm show --resource-group rg-shared --name vm-shared --query location --output tsv)"
+          if [ -z "$location" ]; then
+            echo "::error::az vm show returned no location for vm-shared"
+            exit 1
+          fi
+          az vm run-command create --resource-group rg-shared --vm-name vm-shared --name deploy-dmauth-api \
+            --location "$location" \
+            --script @infra/scripts/deploy-dmauth.ps1 \
+            --parameters Target=Api "PackageUrl=$PACKAGE_URL" "PackageSha256=$PACKAGE_SHA256" \
+            --async-execution false \
+            --timeout-in-seconds 900 \
+            --only-show-errors --output none
+
+      # az vm run-command create exits 0 when the script fails, so the outcome is read from the instance view.
+      - name: Check the deploy script's outcome
+        if: ${{ !cancelled() && steps.run-command.outcome != 'skipped' }}
+        run: |
+          view="$(az vm run-command show --resource-group rg-shared --vm-name vm-shared --name deploy-dmauth-api --instance-view --output json)"
+          execution_state="$(jq -r '.instanceView.executionState // ""' <<< "$view")"
+          exit_code="$(jq -r '.instanceView.exitCode // ""' <<< "$view")"
+          stop_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop_token}"
+          echo "--- instanceView.output ---"
+          jq -r '.instanceView.output // ""' <<< "$view"
+          echo "--- instanceView.error ---"
+          jq -r '.instanceView.error // ""' <<< "$view"
+          echo "::${stop_token}::"
+          echo "executionState: ${execution_state}, exitCode: ${exit_code}"
+          if [ "$execution_state" != "Succeeded" ] || [ "$exit_code" != "0" ]; then
+            echo "::error::The deploy script did not succeed (executionState ${execution_state}, exitCode ${exit_code})"
+            exit 1
+          fi
