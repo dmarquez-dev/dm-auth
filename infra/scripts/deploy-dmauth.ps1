@@ -5,7 +5,7 @@
 
 .DESCRIPTION
 	Delivered inline by the deploy-dmauth-api or deploy-dmauth-spa managed Run Command, which the
-	Deploy API and Deploy SPA workflows create, and run under Windows PowerShell 5.1 as LocalSystem.
+	deploy jobs of the CI/CD workflow create, and run under Windows PowerShell 5.1 as LocalSystem.
 
 	Steps, in order: parameters, startup, download, verify, extract, then api site or spa site,
 	then deploy-dmauth.
