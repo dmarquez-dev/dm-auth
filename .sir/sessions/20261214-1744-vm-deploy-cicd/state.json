@@ -1,0 +1,178 @@
+{
+  "session": "20261214-1744-vm-deploy-cicd",
+  "updatedAt": "2026-12-15T17:24:32Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261214-1744-vm-deploy-cicd",
+  "branch": "ci/vm-deploy-cicd",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s) Time Elapsed 00:00:12.62"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 383 - DMAuth.Tests.Unit.dll; Passed! - Failed: 0, Passed: 259 - DMAuth.Tests.Integration.dll; exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": false,
+      "probe": "re-probed at dd75c66: 'eslint' is not recognized as an internal or external command, operable program or batch file. exit=1 (no node_modules in the worktree)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test",
+      "runnable": false,
+      "probe": "re-probed at dd75c66: 'vitest' is not recognized as an internal or external command, operable program or batch file. exit=1 (no node_modules in the worktree)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": false,
+      "probe": "re-probed at dd75c66: 'tsc' is not recognized as an internal or external command, operable program or batch file. exit=1 (no node_modules in the worktree)"
+    },
+    {
+      "command": "az bicep build --file infra/dmauth.bicep --stdout",
+      "runnable": true,
+      "probe": "ARM JSON printed to stdout, exit=0"
+    },
+    {
+      "command": "az bicep build --file infra/shared.bicep --stdout",
+      "runnable": true,
+      "probe": "ARM JSON printed to stdout, exit=0"
+    },
+    {
+      "command": "pwsh Parser::ParseFile infra/scripts/bootstrap-host.ps1",
+      "runnable": true,
+      "probe": "parse errors: 0, exit=0"
+    },
+    {
+      "command": "powershell.exe (5.1) Parser::ParseFile infra/scripts/bootstrap-dmauth.ps1",
+      "runnable": true,
+      "probe": "parse errors: 0 on 5.1.26100.8875, exit=0"
+    },
+    {
+      "command": "actionlint",
+      "runnable": false,
+      "probe": "re-probed at dd75c66: /usr/bin/bash: line 1: actionlint: command not found, exit=127"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "092b7c38d30f06e3af9047e6dec8530ba646ff57", "model": "opus", "revisionRounds": 0, "commit": "def531692b779ff9faa997fbd05143d064f6c185" },
+    { "id": "T2", "status": "done", "startRef": "82cf0830bb07d7808db5b1fe352dc4de7d553082", "model": "opus", "revisionRounds": 0, "commit": "030cafd628934a0f2f528580f71fec9b470710de" },
+    { "id": "T3", "status": "done", "startRef": "82cf0830bb07d7808db5b1fe352dc4de7d553082", "model": "opus", "revisionRounds": 0, "commit": "be71e1c5f7db636fed95188a615c362f26a7ee32" },
+    { "id": "T4", "status": "done", "startRef": "82cf0830bb07d7808db5b1fe352dc4de7d553082", "model": "opus", "revisionRounds": 0, "commit": "8784491abd543191bc0cb22b3fb6b37d20189925" },
+    { "id": "T5", "status": "done", "startRef": "82cf0830bb07d7808db5b1fe352dc4de7d553082", "model": "opus", "revisionRounds": 0, "commit": "092b7c38d30f06e3af9047e6dec8530ba646ff57" },
+    { "id": "T6", "status": "done", "startRef": "030cafd628934a0f2f528580f71fec9b470710de", "model": "opus", "revisionRounds": 0, "commit": "c86aba07591bf6c45b52751315585027e4cf7932" },
+    { "id": "T7", "status": "done", "startRef": "c86aba07591bf6c45b52751315585027e4cf7932", "model": "opus", "revisionRounds": 1, "commit": "2db20d749303dfd104a64753761c5f2e3909f21f", "note": "Revision round 1 is Gate 3's fix-now for advisories A2 (ADR-011 Decision bullet) and A3 (section 9.1 role-assignment delay)." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How should GitHub workflows deploy the API and SPA to IIS on vm-shared?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Delegated to best/common practice at Gate 1: managed Run Command with private blob staging, OIDC as id-dmauth-api-github, VM reads the blob with its system-assigned identity, least-privilege roles (discussion.md D2)."
+    },
+    {
+      "id": "E2",
+      "question": "Walk the docs/deployment.md runbook with the user before the spec, or after the merge?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Walk runbook sections 4-14 now, before the spec, recording results under Walkthrough (discussion.md D3)."
+    },
+    {
+      "id": "E3",
+      "question": "Where should the VM admin password be kept centrally?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Option 1: deploy now with the environment-variable password, and this session adds kv-shared in rg-shared and switches infra/shared.bicepparam to az.getSecret with a runbook adoption order (discussion.md W6)."
+    },
+    {
+      "id": "E4",
+      "question": "The Key Vault name kv-shared (discussion.md W6) is taken globally (az keyvault check-name: nameAvailable false, AlreadyExists; not in this subscription or its deleted vaults). Which name replaces it?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "Gate 2 D1: kv-dm-shared, the recommended option, already drafted in C2, T2 and T7; no artifact changed.",
+      "options": [
+        {
+          "summary": "kv-dm-shared",
+          "rationale": "Available on 2026-12-14 (az keyvault check-name) and matches the dm-shared deployment name and DNS label; already drafted in C2, T2 and T7.",
+          "evidence": { "kind": "repo", "sources": ["infra/shared.bicepparam"] }
+        },
+        {
+          "summary": "kv-dmshared",
+          "rationale": "Also available on 2026-12-14; drops the hyphen.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E5",
+      "taskId": "T2",
+      "question": "T2 criterion 15 requires `location: sharedVm.location` on the bootstrap-dmauth Run Command inside infra/modules/dmauth-bootstrap.bicep, and Bicep 0.49.2 rejects it (BCP120: runCommands.location must be calculable at deployment start; an existing resource's location is not), which breaks criteria 1 and 2. How should DoD18 (the Run Command takes the VM's region, no `location` parameter of its own) be implemented and measured?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "Pass sharedVmLocation (recommended option 1): dmauth.bicep passes `sharedVmLocation: sharedVm.location` and the module uses `location: sharedVmLocation`; criteria 14 and 15 of T2 amended (A1).",
+      "options": [
+        {
+          "summary": "Pass the VM's region in as `sharedVmLocation`: dmauth.bicep passes `sharedVmLocation: sharedVm.location` from its existing vm-shared and the module uses `location: sharedVmLocation`; amend criteria 14 and 15 to those greps",
+          "rationale": "Standard Bicep pattern (a property of an existing resource is start-calculable when passed as a module parameter); keeps DoD18's intent (spec.md:36), no new file, no owns change; the module still has no parameter named `location`. The implementer compiled this exact delta on a scratch copy: criterion 1 loop no FAIL, 13 templates, build-params exit 0.",
+          "evidence": { "kind": "repo", "sources": ["infra/modules/dmauth-bootstrap.bicep", "infra/dmauth.bicep"] }
+        },
+        {
+          "summary": "Nested module: dmauth-bootstrap.bicep passes `location: sharedVm.location` to a new module holding the Run Command",
+          "rationale": "Keeps criterion 15's grep literal, but the template count becomes 14 (criterion 1), owns must be amended, and the Run Command leaves dmauth-bootstrap.bicep against criterion 15's wording. Not built.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Use `location: resourceGroup().location` (rg-shared's region)",
+          "rationale": "Compiles with no parameter and leaves criterion 14 unchanged, but is the group's region, not the VM's; it holds only because shared.bicep puts the VM in the group's location.",
+          "evidence": { "kind": "repo", "sources": ["infra/shared.bicep"] }
+        }
+      ]
+    },
+    {
+      "id": "E6",
+      "taskId": "T4",
+      "question": "T4 criterion question CQ1: criterion 5 says every failure of deploy-dmauth.ps1 ends in one `[FAIL] <step>: <reason>` line and exit 1, but criterion 3 and C1.9 make all three parameters mandatory with no validation attributes, so an empty or missing argument is rejected by PowerShell's parameter binding (non-zero exit, PowerShell's own error text) before the script's trap/catch exist. Should criterion 5 cover that binding rejection?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Body failures only (recommended option 1): criterion 5 of T4 amended to cover failures once the script body runs; a binding rejection is outside it; no code change (A2).",
+      "options": [
+        {
+          "summary": "Amend criterion 5 to cover failures once the script body runs; no code change",
+          "rationale": "Criterion 5's own parenthetical names trap and catch, which exist only inside the body; a binding rejection still exits non-zero and C1.8's outcome step fails the workflow unless exitCode is 0; the workflows always pass all three values.",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261214-1744-vm-deploy-cicd/contracts/C1-deploy-pipeline.md"] }
+        },
+        {
+          "summary": "Amend criterion 3 and C1.9 to allow `[AllowEmptyString()]`, so an empty value reaches the parameters step",
+          "rationale": "An empty value then prints `[FAIL] parameters:`; a missing argument is still rejected at binding. Needs an amendment because Microsoft lists AllowEmptyString among the validation attributes criterion 3 forbids.",
+          "evidence": { "kind": "external", "sources": ["https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_functions_advanced_parameters#parameter-and-variable-validation-attributes"] }
+        },
+        {
+          "summary": "Amend criterion 3 and C1.9 to make the parameters optional (default empty) and reject empties in the parameters step",
+          "rationale": "The only option meeting criterion 5's letter for a missing argument too, but it reverses C1.9's Mandatory: yes.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E5",
+      "artifact": "manifest.json",
+      "before": "T2 criteria 14-15: dmauth.bicep passes no `location` to the bootstrap module; the Run Command takes `location: sharedVm.location` (grep in dmauth-bootstrap.bicep prints 1).",
+      "after": "T2 criteria 14-15: no `location` parameter; dmauth.bicep passes `sharedVmLocation: sharedVm.location` and the Run Command takes `location: sharedVmLocation` (two greps print 1).",
+      "inFlight": ["T1"]
+    },
+    {
+      "id": "A2",
+      "escalation": "E6",
+      "artifact": "manifest.json",
+      "before": "T4 criterion 5: every failure ends in one `[FAIL] <step>: <reason>` line and exit 1.",
+      "after": "T4 criterion 5: every failure once the script body runs does; an empty or missing argument rejected at parameter binding is outside the criterion.",
+      "inFlight": ["T1"]
+    }
+  ],
+  "metrics": { "userInteractions": 5, "escalationsRaised": 6, "reviewRounds": 1 }
+}

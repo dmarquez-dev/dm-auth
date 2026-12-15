@@ -1,0 +1,49 @@
+{
+  "id": "20261214-1744-vm-deploy-cicd",
+  "name": "vm-deploy-cicd",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "branchType": "ci",
+  "integration": "pr",
+  "started": "2026-12-14T17:44:57Z",
+  "ended": "2026-12-15T17:31:07Z",
+  "brief": "Make DM Auth deployable from GitHub to IIS on vm-shared, now that the runbook walkthrough has it running at auth.dmauth.dev and api.auth.dmauth.dev. Replace the App Service and Static Web Apps workflows with an API and an SPA workflow that test, sign in with OIDC as id-dmauth-api-github, stage the package in a private blob container and run a VM-side deploy script through a managed Run Command; pin every action to a commit SHA, add global.json and Dependabot, and give each deploy job the production environment and a non-cancelling concurrency group. Add the staging storage, least-privilege roles, the environment-scoped federated credential and kv-shared in Bicep; commit the real host names; fix the bootstrap gaps the walkthrough found (installer output, Default Web Site, Admin Approval Mode, Server header, the Run Command's region, the missing-folder failure); add HSTS to both sites; correct the runbook and ADR; and retire, rewrite or add the backlog rows Gate 1 folded in. Nothing in Azure or GitHub is changed by the session; the deploy is verified after the merge.",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "61d036e5-b071-424d-ab5a-ee4df417dcc0",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-14T17:44:57Z",
+      "ended": "2026-12-14T23:01:10Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "8d5dd2df-723d-4a21-aecd-af7fccd338c1",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-14T23:03:35Z",
+      "ended": "2026-12-14T23:42:23Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "5dfe5201-3651-43c3-a0dd-b0c2cf88d74a",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-14T23:45:52Z",
+      "ended": "2026-12-15T00:42:19Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "74419fe2-9c05-4831-83f3-6d635a5680fd",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-15T01:20:06Z",
+      "ended": "2026-12-15T17:31:07Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 5, "escalationsRaised": 6, "reviewRounds": 1 },
+  "pushed": true
+}
