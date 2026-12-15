@@ -1,19 +1,26 @@
 <#
 .SYNOPSIS
     Bootstraps the shared hosting VM (contract C1.5): IIS, IIS URL Rewrite 2.1, the ASP.NET Core
-    Hosting Bundle and SQL Server 2025 Express, installed in that order.
+    Hosting Bundle and SQL Server 2025 Express, installed in that order. Between IIS and URL
+    Rewrite it hardens the host: IIS's Default Web Site is stopped and kept from starting, IIS's
+    sites stop sending the Server header, and the built-in Administrator runs under UAC Admin
+    Approval Mode.
 
 .DESCRIPTION
     Delivered by the bootstrap-host managed Run Command and run under Windows PowerShell 5.1 as
     LocalSystem. Every step first checks whether its outcome already holds and skips the install
-    when it does, so re-running the script on a finished VM installs nothing and exits 0.
+    or change when it does, so re-running the script on a finished VM changes nothing and exits 0.
 
     Protocol:
-      - Each completed step writes one line "[OK] <step>".
+      - Each completed step writes one line "[OK] <step>", in this order: IIS, Default Web Site,
+        Server header, Admin Approval Mode, URL Rewrite, Hosting Bundle, SQL Server Express.
       - Any failure writes one line "[FAIL] <step>: <reason>" and exits 1, which fails the
         deployment through treatFailureAsDeploymentFailure.
       - An installer exit code 3010 counts as success; the script then writes the line
         REBOOT-REQUIRED once and still exits 0.
+      - Nothing else reaches the Run Command output, whose tail holds only 4 KB: each installer's
+        standard output and standard error go to <installer>.stdout.log and <installer>.stderr.log
+        under C:\ProgramData\DMBootstrap.
       - A transcript is written to C:\ProgramData\DMBootstrap\bootstrap-host.log.
 
     Installers are downloaded, extracted and run only under C:\ProgramData\DMBootstrap, whose
@@ -321,13 +328,16 @@ function Assert-MicrosoftSignature {
 
 function Invoke-Installer {
     # Runs an installer, waits for it, and treats exit code 0 or 3010 as success; 3010 marks that a
-    # reboot is required.
+    # reboot is required. The installer's standard output and standard error go to
+    # <installer>.stdout.log and <installer>.stderr.log in the bootstrap root, never to the Run
+    # Command output, whose 4 KB tail must keep the script's own protocol lines.
     param(
         [string] $FilePath,
         [string] $Arguments
     )
 
-    $process = Start-Process -FilePath $FilePath -ArgumentList $Arguments -Wait -PassThru -NoNewWindow
+    $logBase = Join-Path $script:BootstrapRoot ([System.IO.Path]::GetFileNameWithoutExtension($FilePath))
+    $process = Start-Process -FilePath $FilePath -ArgumentList $Arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$logBase.stdout.log" -RedirectStandardError "$logBase.stderr.log"
     $installerExitCode = $process.ExitCode
     if ($null -eq $installerExitCode) {
         throw "installer $FilePath reported no exit code"
@@ -353,7 +363,9 @@ function Install-Iis {
         return
     }
 
-    $result = Install-WindowsFeature -Name 'Web-Server' -IncludeManagementTools
+    # Its restart warning would reach the Run Command output; RestartNeeded below reports the same
+    # fact as the protocol line REBOOT-REQUIRED.
+    $result = Install-WindowsFeature -Name 'Web-Server' -IncludeManagementTools -WarningAction SilentlyContinue
     if (-not $result.Success) {
         throw "Install-WindowsFeature Web-Server returned exit code $($result.ExitCode)"
     }
@@ -363,6 +375,109 @@ function Install-Iis {
     }
 
     Write-StepOk
+}
+
+function New-ServerManager {
+    # Microsoft.Web.Administration ships with IIS, so it is loaded only after the IIS step.
+    Add-Type -Path (Join-Path $env:SystemRoot 'System32\inetsrv\Microsoft.Web.Administration.dll')
+    return New-Object -TypeName Microsoft.Web.Administration.ServerManager
+}
+
+function Disable-DefaultWebSite {
+    # IIS's Default Web Site answers a request for the bare IP address with IIS's default page, so
+    # it is stopped and kept from starting with IIS (serverAutoStart false in applicationHost.config).
+    # It is not deleted: stopping it is reversible.
+    $script:CurrentStep = 'Default Web Site'
+
+    $manager = New-ServerManager
+    try {
+        $site = $manager.Sites['Default Web Site']
+        if ($null -eq $site) {
+            Write-StepOk 'absent'
+            return
+        }
+
+        if ($site.State -ne [Microsoft.Web.Administration.ObjectState]::Stopped) {
+            [void] $site.Stop()
+        }
+
+        if ($site.ServerAutoStart) {
+            $site.ServerAutoStart = $false
+            $manager.CommitChanges()
+        }
+    }
+    finally {
+        $manager.Dispose()
+    }
+
+    Write-StepOk
+}
+
+function Disable-ServerHeader {
+    # removeServerHeader on the server-level requestFiltering section (no location path) of
+    # applicationHost.config, so every site on the VM stops sending Server: Microsoft-IIS/10.0.
+    $script:CurrentStep = 'Server header'
+
+    $manager = New-ServerManager
+    try {
+        $requestFiltering = $manager.GetApplicationHostConfiguration().GetSection('system.webServer/security/requestFiltering')
+        if ($requestFiltering['removeServerHeader'] -ne $true) {
+            $requestFiltering['removeServerHeader'] = $true
+            $manager.CommitChanges()
+        }
+    }
+    finally {
+        $manager.Dispose()
+    }
+
+    Write-StepOk
+}
+
+function Enable-AdminApprovalMode {
+    # UAC Admin Approval Mode for the built-in Administrator (Azure Windows security baseline
+    # CCE-36494-3, FilterAdministratorToken = 1). Azure creates the VM's administrator by renaming
+    # the built-in Administrator, which UAC does not filter by default, so without it every process
+    # of the operator's session holds a full administrator token. It applies from the account's
+    # next sign-in.
+    $script:CurrentStep = 'Admin Approval Mode'
+
+    $policyPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+    $valueName = 'FilterAdministratorToken'
+
+    if (Test-AdminApprovalMode -PolicyPath $policyPath -ValueName $valueName) {
+        Write-StepOk
+        return
+    }
+
+    # -Force replaces an existing value of another type or data with a REG_DWORD of 1.
+    New-ItemProperty -LiteralPath $policyPath -Name $valueName -PropertyType DWord -Value 1 -Force | Out-Null
+
+    if (-not (Test-AdminApprovalMode -PolicyPath $policyPath -ValueName $valueName)) {
+        throw "$policyPath\$valueName is not a REG_DWORD of 1 after it was set"
+    }
+
+    Write-StepOk
+}
+
+function Test-AdminApprovalMode {
+    # True when the policy key holds the value as a REG_DWORD equal to 1.
+    param(
+        [string] $PolicyPath,
+        [string] $ValueName
+    )
+
+    $policyKey = Get-Item -LiteralPath $PolicyPath
+    try {
+        $value = $policyKey.GetValue($ValueName)
+        if ($null -eq $value) {
+            return $false
+        }
+
+        return ($policyKey.GetValueKind($ValueName) -eq [Microsoft.Win32.RegistryValueKind]::DWord -and [int] $value -eq 1)
+    }
+    finally {
+        $policyKey.Close()
+    }
 }
 
 function Install-UrlRewrite {
@@ -432,9 +547,11 @@ function Install-HostingBundle {
     $bundleLog = Join-Path $script:BootstrapRoot 'hosting-bundle-install.log'
     Invoke-Installer -FilePath $installerPath -Arguments "/install /quiet /norestart /log `"$bundleLog`""
 
-    # Restart IIS so the ASP.NET Core Module V2 the bundle registered is loaded.
-    Stop-Service -Name 'WAS' -Force
-    Start-Service -Name 'W3SVC'
+    # Restart IIS so the ASP.NET Core Module V2 the bundle registered is loaded. The services'
+    # "Waiting for service" progress warnings would reach the Run Command output; a service that
+    # fails to stop or start still throws.
+    Stop-Service -Name 'WAS' -Force -WarningAction SilentlyContinue
+    Start-Service -Name 'W3SVC' -WarningAction SilentlyContinue
 
     Write-StepOk $latestRelease
 }
@@ -497,7 +614,8 @@ function Install-SqlExpress {
     }
 
     if ($service.Status -ne 'Running') {
-        Start-Service -Name $serviceName
+        # Its "Waiting for service" progress warnings would reach the Run Command output.
+        Start-Service -Name $serviceName -WarningAction SilentlyContinue
     }
 
     Assert-SqlExpress2025
@@ -548,6 +666,9 @@ try {
     $transcriptStarted = $true
 
     Install-Iis
+    Disable-DefaultWebSite
+    Disable-ServerHeader
+    Enable-AdminApprovalMode
     Install-UrlRewrite
     Install-HostingBundle
     Install-SqlExpress

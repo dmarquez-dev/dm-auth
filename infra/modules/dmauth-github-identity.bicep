@@ -1,5 +1,7 @@
 // The user-assigned identity GitHub Actions signs in with through OIDC, and its federated
-// credential. It holds no role assignment: the CI/CD session grants what deployment needs.
+// credential. Only a GitHub Actions job in the environment named by the subject can sign in as it.
+// Its role grants are made where their scopes live (dmauth-deploy-storage.bicep and
+// dmauth-runcommand-role.bicep), from the principal id this module outputs.
 
 @description('Azure region of the identity.')
 param location string
@@ -28,3 +30,4 @@ resource githubMainCredential 'Microsoft.ManagedIdentity/userAssignedIdentities/
 }
 
 output githubIdentityClientId string = githubIdentity.properties.clientId
+output githubIdentityPrincipalId string = githubIdentity.properties.principalId

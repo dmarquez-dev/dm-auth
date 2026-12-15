@@ -250,6 +250,13 @@ builder.Services.AddSwaggerGen(options =>
 		});
 });
 
+// Pin browsers to HTTPS for two years, subdomains included. UseHsts below applies it.
+builder.Services.AddHsts(options =>
+{
+	options.MaxAge = TimeSpan.FromDays(730);
+	options.IncludeSubDomains = true;
+});
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline
@@ -257,6 +264,12 @@ if (app.Environment.IsDevelopment())
 {
 	app.UseSwagger();
 	app.UseSwaggerUI();
+}
+
+// Send Strict-Transport-Security on HTTPS responses in every environment but Development.
+if (!app.Environment.IsDevelopment())
+{
+	app.UseHsts();
 }
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
