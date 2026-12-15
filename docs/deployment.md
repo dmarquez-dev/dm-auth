@@ -363,7 +363,7 @@ $operatorId = az ad signed-in-user show --query id --output tsv
 az role assignment create --assignee-object-id $operatorId --assignee-principal-type User --role "Key Vault Secrets Officer" --scope $vaultId
 ```
 
-A new role assignment can take a few minutes to take effect; if the next step answers `Forbidden`, wait and run it again.
+A new role assignment can take up to 10 minutes to take effect ([Microsoft Learn: Troubleshoot Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/troubleshooting#azure-role-assignments)); if the next step answers `Forbidden`, wait and run it again.
 
 ### 9.2 Generate the key and store it
 
