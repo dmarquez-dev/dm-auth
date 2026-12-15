@@ -1,5 +1,6 @@
 # PowerShell script to set up the DM Auth development environment against a local SQL Server.
-# Applies the EF Core migrations, ensures the JWT signing key user secret exists,
+# Restores the .NET local tools pinned in .config/dotnet-tools.json (dotnet-ef), applies the
+# EF Core migrations, ensures the JWT signing key user secret exists,
 # and, when -Seed is passed, seeds the test user and test client.
 #
 # Uses Windows authentication against the named instance; no Azure sign-in is needed.
@@ -30,7 +31,24 @@ Write-Host "DM Auth -- development environment setup" -ForegroundColor Cyan
 Write-Host "  Server:   $Server" -ForegroundColor DarkGray
 Write-Host "  Database: $Database" -ForegroundColor DarkGray
 
-# Step 1: Apply EF Core migrations (creates the database when it does not exist)
+# Step 1: Restore the .NET local tools pinned in .config/dotnet-tools.json.
+# Until they are restored, dotnet ef under the repository root exits 1 with
+# 'Run "dotnet tool restore"', even when a global dotnet-ef is installed.
+Write-Host "`n[tool-restore] Restoring the .NET local tools..." -ForegroundColor Yellow
+Push-Location $SolutionRoot
+try {
+    dotnet tool restore
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[FAIL] tool-restore step failed: dotnet tool restore exited $LASTEXITCODE (manifest .config/dotnet-tools.json)." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "[OK]   tool-restore step: local tools restored" -ForegroundColor Green
+}
+finally {
+    Pop-Location
+}
+
+# Step 2: Apply EF Core migrations (creates the database when it does not exist)
 Write-Host "`n[migration] Applying EF Core migrations..." -ForegroundColor Yellow
 Push-Location $SolutionRoot
 try {
@@ -48,7 +66,7 @@ finally {
     Pop-Location
 }
 
-# Step 2: Ensure the JWT signing key user secret exists.
+# Step 3: Ensure the JWT signing key user secret exists.
 # The list output holds secret values, so it is kept in a variable and never written out.
 Write-Host "`n[signing-key] Checking the $SigningKeyName user secret..." -ForegroundColor Yellow
 $secretList = dotnet user-secrets list --project $WebProjectPath
@@ -91,7 +109,7 @@ else {
     Write-Host "[OK]   signing-key step: generated a 2048-bit RSA key and stored it as $SigningKeyName" -ForegroundColor Green
 }
 
-# Step 3: Seed the database, only when -Seed is passed
+# Step 4: Seed the database, only when -Seed is passed
 if ($Seed) {
     Write-Host "`n[seed] Seeding the database..." -ForegroundColor Yellow
     try {

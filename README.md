@@ -16,7 +16,7 @@ DM Auth provides user identity management and enables external client applicatio
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — required by `setup.ps1` (`#Requires -Version 7.1`): the script PEM-encodes the JWT signing key with `PemEncoding.Write`, a .NET 5 API, and PowerShell 7.1 is the first release built on .NET 5; the `SqlServer` module is installed automatically on first seeded run
-- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — the EF Core CLI tool, installed globally with `dotnet tool install -g dotnet-ef` (the repository has no local tool manifest); required by `setup.ps1` and by manual step a in [§ 3](#3-set-up-the-development-environment), which run `dotnet ef database update`
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — the EF Core CLI tool, a local tool: `dotnet tool restore`, run from the repository root, installs `dotnet-ef` 10.0.15 pinned in `.config/dotnet-tools.json`; required by `setup.ps1` (which restores it first) and by manual step a in [§ 3](#3-set-up-the-development-environment), which run `dotnet ef database update`. Until it is restored, `dotnet ef` anywhere in the repository exits 1 with `Run "dotnet tool restore"`, even when a global `dotnet-ef` is installed
 - [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — required only by manual seed step c in [§ 3](#3-set-up-the-development-environment); `setup.ps1 -Seed` seeds through the `SqlServer` module's `Invoke-Sqlcmd` instead
 - SQL Server with a named instance `Dev` (`localhost\Dev`) reachable with Windows authentication
 - [Node.js 18+](https://nodejs.org/) (for the React SPA)
@@ -27,7 +27,7 @@ DM Auth provides user identity management and enables external client applicatio
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — verify with `dotnet --version` (should show `10.0.x`)
 - [PowerShell 7.1+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) — verify with `pwsh --version`; the `SqlServer` module is installed automatically by `setup.ps1 -Seed` on first run
-- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — install with `dotnet tool install -g dotnet-ef` and verify with `dotnet ef --version`; needed by `setup.ps1` and by manual step a below
+- [`dotnet-ef`](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) — `dotnet tool restore`, run from the repository root, installs `dotnet-ef` 10.0.15 pinned in `.config/dotnet-tools.json`; verify with `dotnet ef --version` (should show `10.0.15`); needed by `setup.ps1`, which runs the restore itself, and by manual step a below
 - [`sqlcmd`](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility) — verify with `sqlcmd -?`; needed only by manual step c below, not by `setup.ps1`
 - SQL Server named instance `localhost\Dev` with Windows authentication — no Azure account, Azure CLI sign-in or Key Vault access is needed for development
 
@@ -52,17 +52,18 @@ Development runs against the SQL Server named instance `localhost\Dev`, database
 
 #### Setup script (recommended)
 
-From the repository root, in PowerShell 7.1+, with the `dotnet-ef` tool installed (see the Getting Started prerequisites above):
+From the repository root, in PowerShell 7.1+ (the script restores the `dotnet-ef` local tool itself; see the Getting Started prerequisites above):
 
 ```powershell
 .\eng\dev\setup.ps1 -Seed
 ```
 
-The script targets `localhost\Dev` / `DMAuth` with Windows authentication, using the connection string `Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True` for every database step. It runs three steps in order:
+The script targets `localhost\Dev` / `DMAuth` with Windows authentication, using the connection string `Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True` for every database step. It runs four steps in order:
 
-1. **Migrate** — `dotnet ef database update` against that connection string; creates the database when it does not exist.
-2. **Signing key** — ensures the user secret `Jwt:RsaPrivateKeyPem` on `src/DMAuth.Web`. When none is set, it generates a 2048-bit RSA private key (PEM-encoded) and stores it; an existing value is left unchanged. The key is never written to the console.
-3. **Seed** — only when `-Seed` is passed: runs `eng/dev/seed-data.sql` through `Invoke-Sqlcmd`, installing the `SqlServer` module for the current user first when it is not available.
+1. **Restore tools** — `dotnet tool restore` from the repository root, which installs `dotnet-ef` 10.0.15 pinned in `.config/dotnet-tools.json`; a failed restore stops the script before any migration runs.
+2. **Migrate** — `dotnet ef database update` against that connection string; creates the database when it does not exist.
+3. **Signing key** — ensures the user secret `Jwt:RsaPrivateKeyPem` on `src/DMAuth.Web`. When none is set, it generates a 2048-bit RSA private key (PEM-encoded) and stores it; an existing value is left unchanged. The key is never written to the console.
+4. **Seed** — only when `-Seed` is passed: runs `eng/dev/seed-data.sql` through `Invoke-Sqlcmd`, installing the `SqlServer` module for the current user first when it is not available.
 
 To migrate and ensure the signing key without seeding, run it without `-Seed`:
 
@@ -74,11 +75,12 @@ The script also takes `-Server` (default `localhost\Dev`) and `-Database` (defau
 
 #### Manual steps
 
-The same three steps by hand, from the repository root in PowerShell 7.1+. Step a needs the `dotnet-ef` tool and step c needs `sqlcmd`; step b needs only the .NET SDK.
+The same steps by hand, from the repository root in PowerShell 7.1+. Step a restores the `dotnet-ef` local tool before using it, step b needs only the .NET SDK, and step c needs `sqlcmd`.
 
-**a. Apply the migration**
+**a. Restore the tools and apply the migration**
 
 ```powershell
+dotnet tool restore
 dotnet ef database update --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web --connection "Server=localhost\Dev;Database=DMAuth;Trusted_Connection=True;TrustServerCertificate=True"
 ```
 
