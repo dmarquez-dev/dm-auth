@@ -268,7 +268,7 @@ Read this before step 6. The fresh environment reuses the name `rg-dmauth`, so t
   az resource list --resource-group rg-dmauth --output table
   ```
 
-- **Pushes to `main` stop deploying** from the deletion until steps 7 and 15 are done: the deploy jobs of the `CI/CD` workflow sign in as `id-dmauth-api-github`, which the deletion removes.
+- **Pushes to `main` stop deploying** from the deletion until step 7 and each target's part of step 15 are done (the API's steps 15.1 to 15.3, the SPA's step 15.4 as well): the deploy jobs of the `CI/CD` workflow sign in as `id-dmauth-api-github`, which the deletion removes.
 
 Continue only when all of this is acceptable.
 
@@ -617,7 +617,7 @@ When all three checks pass, register the OAuth clients again (step 5) and point 
 
 The deploy jobs of `CI/CD` need Azure resources and GitHub settings that only you can create. Do this once, in this order, before the first deploy. Run the `gh` commands from the repository root (step 2).
 
-A push to `main` runs the package and deploy jobs of `CI/CD`. A run that starts before this setup is complete fails without deploying, at `Sign in to Azure` in `Deploy the API to vm-shared` and at `Check the API origin against apiHostName` in `Package the SPA`; start it again by hand (step 12) when the setup is done. Pull requests are not affected: `Build and Test`, the only job a pull request runs, reads no secret and no variable. A workflow run that references an environment that does not exist creates it, with no protection rule ([GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)): if a run referenced `production` before you created it, give it the branch rule of step 15.2.
+A push to `main` runs the package and deploy jobs of `CI/CD`. The API and the SPA deploy independently (step 12), and each needs its own part of this setup: the API steps 15.1 to 15.3, the SPA those and step 15.4. A run that starts before this setup is complete deploys each target whose part is done and fails only a target whose part is missing: the API at `Sign in to Azure` in `Deploy the API to vm-shared` when the secrets of step 15.3 or the federated subject of step 15.1 are missing, and the SPA at `Check the API origin against apiHostName` in `Package the SPA` when `VITE_API_BASE_URL` is not set (step 15.4), or otherwise at `Sign in to Azure` in `Deploy the SPA to vm-shared` for the same reasons as the API. With steps 15.1 to 15.3 done and step 15.4 not, for example, the API deploys and only `Package the SPA` fails. When the setup is done, start a run by hand on `main` (step 12). Pull requests are not affected: `Build and Test`, the only job a pull request runs, reads no secret and no variable. A workflow run that references an environment that does not exist creates it, with no protection rule ([GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)): if a run referenced `production` before you created it, give it the branch rule of step 15.2.
 
 ### 15.1 Staging storage, role grants and the federated subject
 
@@ -718,7 +718,7 @@ gh api --method PUT repos/dmarquez-dev/dm-auth/rulesets/<ruleset-id> --input .gi
 
 Run the check command again after an update.
 
-Once the ruleset is applied, a direct push to `main` is refused, and a merged pull request is the only way onto `main` (step 16). Start the first deploy by hand (step 12), or merge a pull request into `main`.
+Once the ruleset is applied, a direct push to `main` is refused, and a merged pull request is the only way onto `main` (step 16). Start the first deploy by hand on `main` (step 12), or merge a pull request into `main`.
 
 ## 16. Re-running and day-to-day operation
 
