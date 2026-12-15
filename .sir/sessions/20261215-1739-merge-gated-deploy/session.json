@@ -1,0 +1,49 @@
+{
+  "id": "20261215-1739-merge-gated-deploy",
+  "name": "merge-gated-deploy",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "branchType": "ci",
+  "integration": "pr",
+  "brief": "Make a merged pull request into main the only thing that tests and deploys DM Auth. One CI/CD workflow replaces ci.yml, deploy-api.yml and deploy-spa.yml: a pull request into main runs the Build and Test job; a push to main (a merged pull request) runs that same job once, then packages and deploys the API and the SPA to vm-shared, each only if the tests passed, in the production environment; workflow_dispatch stays for a manual redeploy and deploys only from main. A ruleset for main ships as a file in the repository (pull request required with 0 approvals, the Build and Test check required, merge commits only, no force push or deletion, no bypass actors) and the runbook gains a gh api step that applies it. The runbook, ADR-012, two script comments and the backlog rows naming the old workflows are updated to match. The session changes nothing in GitHub or Azure: the section 15 secrets and variable, the environment's main-only rule and applying the ruleset stay operator steps, observed after the merge through backlog row 128.",
+  "started": "2026-12-15T17:39:27Z",
+  "ended": "2026-12-15T19:11:35Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "d5ac0f85-56b4-460f-ab66-725a7f6858fe",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-15T17:39:27Z",
+      "ended": "2026-12-15T17:44:08Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "58af5d66-7a07-4230-95a6-0d585576acb3",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-15T17:55:00Z",
+      "ended": "2026-12-15T18:27:07Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "707ac475-bcd8-4f9f-90c7-56d069fb18b4",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-15T18:28:16Z",
+      "ended": "2026-12-15T18:44:49Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "a5dc8c51-8b9a-47eb-b6c9-0db1de15336d",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-15T18:50:06Z",
+      "ended": "2026-12-15T19:11:35Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 2 },
+  "pushed": true
+}
