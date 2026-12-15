@@ -1,6 +1,6 @@
 # Deploying DM Auth to Azure
 
-This runbook builds DM Auth's production environment from the Bicep under [`infra/`](../infra/) and replaces the hand-built App Service environment in the old `rg-dmauth`. The hosting decision, its prices and its alternatives are recorded in [ADR-011](architecture-decisions.md), and the deploy mechanism of the GitHub workflows in [ADR-012](architecture-decisions.md).
+This runbook builds DM Auth's production environment from the Bicep under [`infra/`](../infra/) and replaces the hand-built App Service environment in the old `rg-dmauth`. The hosting decision, its prices and its alternatives are recorded in [ADR-011](architecture-decisions.md), and the deploy mechanism of the GitHub Actions workflow `CI/CD` in [ADR-012](architecture-decisions.md).
 
 Run every step in order. Unless a step says it runs on the VM, run it in `pwsh` (PowerShell 7.1 or later, step 2) on your own machine, from the repository root, signed in to Azure. Placeholders are written in angle brackets: `<spaHostName>` and `<apiHostName>` are the two host names committed in `infra/dmauth.bicepparam` (step 3.2), `auth.dmauth.dev` and `api.auth.dmauth.dev`, and `<subscription-id>` is the subscription you deploy to. Never paste a password, private key or real IP address into a file in this repository: it is public.
 
@@ -17,10 +17,10 @@ Run every step in order. Unless a step says it runs on the VM, run it in `pwsh` 
 9. [Seed the JWT signing key](#9-seed-the-jwt-signing-key)
 10. [DNS and certificates](#10-dns-and-certificates)
 11. [Apply the database migrations](#11-apply-the-database-migrations)
-12. [Deploy the API with the Deploy API workflow](#12-deploy-the-api-with-the-deploy-api-workflow)
-13. [Deploy the SPA with the Deploy SPA workflow](#13-deploy-the-spa-with-the-deploy-spa-workflow)
+12. [Deploy the API with the CI/CD workflow](#12-deploy-the-api-with-the-cicd-workflow)
+13. [Deploy the SPA with the CI/CD workflow](#13-deploy-the-spa-with-the-cicd-workflow)
 14. [Post-deploy checks](#14-post-deploy-checks)
-15. [GitHub setup for the deploy workflows](#15-github-setup-for-the-deploy-workflows)
+15. [GitHub setup for the CI/CD workflow](#15-github-setup-for-the-cicd-workflow)
 16. [Re-running and day-to-day operation](#16-re-running-and-day-to-day-operation)
 
 ## 1. What gets deployed
@@ -37,9 +37,9 @@ The Run Commands configure the VM and deploy to it:
 
 - `bootstrap-host` (`infra/scripts/bootstrap-host.ps1`) installs IIS; stops IIS's `Default Web Site` and keeps it from starting; removes the `Server` header from every IIS response; enables UAC Admin Approval Mode for the built-in Administrator; then installs IIS URL Rewrite 2.1, the ASP.NET Core Hosting Bundle for .NET 10 and SQL Server 2025 Express as the named instance `.\SQLEXPRESS`, with Windows authentication only.
 - `bootstrap-dmauth` (`infra/scripts/bootstrap-dmauth.ps1`) creates the app pools and IIS sites `DMAuthApi` (`C:\inetpub\dmauth\api`) and `DMAuthSpa` (`C:\inetpub\dmauth\spa`) with port-80 host-name bindings, sets the API's settings (step 8), redirects HTTP to HTTPS, writes the SPA's `web.config` from `infra/iis/dmauth-spa.web.config`, and creates the database `DMAuth` with a Windows login for the API's app pool.
-- `deploy-dmauth-api` and `deploy-dmauth-spa` (`infra/scripts/deploy-dmauth.ps1`) are not in the Bicep: the `Deploy API` and `Deploy SPA` workflows create and update them on `vm-shared` on every deploy (steps 12 and 13).
+- `deploy-dmauth-api` and `deploy-dmauth-spa` (`infra/scripts/deploy-dmauth.ps1`) are not in the Bicep: the deploy jobs `Deploy the API to vm-shared` and `Deploy the SPA to vm-shared` of the `CI/CD` workflow create and update them on `vm-shared` on every deploy (steps 12 and 13).
 
-The order of the whole move: prepare the parameters and the shared vault, deploy the shared host while the old environment still runs, delete the old `rg-dmauth` and purge its vault, deploy DM Auth, seed the signing key, add DNS and certificates, apply the migrations, set up GitHub (step 15), deploy the API and the SPA through the workflows, and check the result. DM Auth is offline from the teardown (step 6) until the checks in step 14 pass.
+The order of the whole move: prepare the parameters and the shared vault, deploy the shared host while the old environment still runs, delete the old `rg-dmauth` and purge its vault, deploy DM Auth, seed the signing key, add DNS and certificates, apply the migrations, set up GitHub (step 15), deploy the API and the SPA through the `CI/CD` workflow, and check the result. DM Auth is offline from the teardown (step 6) until the checks in step 14 pass.
 
 ## 2. Prerequisites
 
@@ -63,7 +63,7 @@ On your machine:
 
 - **A role on the subscription that can create role assignments**: Owner, or Contributor together with User Access Administrator. `infra/dmauth.bicep` creates a custom role and assigns roles to the VM's identity and to the GitHub identity, steps 3.3 and 9 assign you roles on the vaults, step 6.2 purges a deleted vault, and the shared deployment reads the VM password from `kv-dm-shared` through `Microsoft.KeyVault/vaults/deploy/action`, which Owner and Contributor include (step 3.3).
 - **.NET 10 SDK** and the **`dotnet-ef`** tool (`dotnet tool install -g dotnet-ef`), for step 11.
-- **GitHub CLI** (`gh`), signed in (`gh auth login`) as an account with admin access to the repository, for step 15. The API and the SPA are built by the workflows, not on your machine.
+- **GitHub CLI** (`gh`), signed in (`gh auth login`) as an account with admin access to the repository, for step 15. The API and the SPA are built by the `CI/CD` workflow, not on your machine.
 - **A domain you control**, where you can create DNS A records for two host names (Gate 2 decision E4: two host names under your own domain).
 - **An RDP client**, and your public IPv4 address for step 3.3.
 
@@ -87,7 +87,7 @@ Every template parameter without a default is supplied by one of the files, the 
 | Parameter | Where it comes from | What to do |
 |---|---|---|
 | `spaHostName` | Literal `auth.dmauth.dev`, committed in `infra/dmauth.bicepparam` | Nothing: the SPA's production host name is in the file. |
-| `apiHostName` | Literal `api.auth.dmauth.dev`, committed in `infra/dmauth.bicepparam` | Nothing: the API's production host name is in the file. Keep it on one line of the form `param apiHostName = '<host>'`: the `Deploy SPA` workflow reads that line (step 13). |
+| `apiHostName` | Literal `api.auth.dmauth.dev`, committed in `infra/dmauth.bicepparam` | Nothing: the API's production host name is in the file. Keep it on one line of the form `param apiHostName = '<host>'`: the job `Package the SPA` of the `CI/CD` workflow reads that line (step 13). |
 
 Both host names are committed in `infra/dmauth.bicepparam`, so step 7 deploys the file as it is. The bootstrap binds the IIS sites to these names, the API's issuer and audience become `https://<apiHostName>`, and CORS and `Client__BaseUrl` become `https://<spaHostName>`. The file holds no secret; a change to a host name goes through a pull request (step 16). `jwtAudience` defaults to `https://<apiHostName>` and needs no value.
 
@@ -268,7 +268,7 @@ Read this before step 6. The fresh environment reuses the name `rg-dmauth`, so t
   az resource list --resource-group rg-dmauth --output table
   ```
 
-- **Pushes to `main` stop deploying** from the deletion until steps 7 and 15 are done: the `Deploy API` and `Deploy SPA` workflows sign in as `id-dmauth-api-github`, which the deletion removes.
+- **Pushes to `main` stop deploying** from the deletion until step 7 and each target's part of step 15 are done (the API's steps 15.1 to 15.3, the SPA's step 15.4 as well): the deploy jobs of the `CI/CD` workflow sign in as `id-dmauth-api-github`, which the deletion removes.
 
 Continue only when all of this is acceptable.
 
@@ -308,7 +308,7 @@ az deployment sub what-if --name dm-auth --location westus2 --parameters infra/d
 az deployment sub create --name dm-auth --location westus2 --parameters infra/dmauth.bicepparam
 ```
 
-Besides the vault, Application Insights and the bootstrap, the deployment creates what the deploy workflows need: the staging storage account `stdmauthdeploy` with the container `deploy-packages`, the custom role `DM Auth VM Run Command Operator`, the three role grants of step 15.1, and the federated credential `github-main` with the subject `repo:dmarquez-dev/dm-auth:environment:production`. Creating the custom role and the role assignments needs the role from step 2.
+Besides the vault, Application Insights and the bootstrap, the deployment creates what the deploy jobs of the `CI/CD` workflow need: the staging storage account `stdmauthdeploy` with the container `deploy-packages`, the custom role `DM Auth VM Run Command Operator`, the three role grants of step 15.1, and the federated credential `github-main` with the subject `repo:dmarquez-dev/dm-auth:environment:production`. Creating the custom role and the role assignments needs the role from step 2.
 
 The outputs are `resourceGroupName`, `keyVaultName`, `keyVaultUri`, `dataProtectionKeyId`, `githubIdentityClientId`, `deployStorageAccountName` and `deployContainerName`:
 
@@ -469,7 +469,7 @@ What happens:
 
 ## 11. Apply the database migrations
 
-The bootstrap creates the empty database `DMAuth`; the schema comes from the EF Core migrations. The API's login `IIS APPPOOL\DMAuthApi` is only in `db_datareader` and `db_datawriter`, so it cannot create tables, and the API does not migrate at startup. The deploy workflows do not apply migrations either: apply them here, before the API's first deployment and whenever a change adds a migration.
+The bootstrap creates the empty database `DMAuth`; the schema comes from the EF Core migrations. The API's login `IIS APPPOOL\DMAuthApi` is only in `db_datareader` and `db_datawriter`, so it cannot create tables, and the API does not migrate at startup. The `CI/CD` workflow does not apply migrations either: apply them here, before the API's first deployment and whenever a change adds a migration.
 
 On your machine, generate an idempotent script (the `artifacts/` folder is ignored by git):
 
@@ -487,27 +487,45 @@ Invoke-Sqlcmd -ServerInstance '.\SQLEXPRESS' -Database 'DMAuth' -InputFile 'C:\D
 
 `Invoke-Sqlcmd` without `-Username` signs in with Windows authentication. If PowerShellGet asks to install the NuGet provider first, answer yes. Port 1433 stays closed: the script runs on the VM against the local instance, and `nsg-shared` has no rule for it. Because the script is idempotent, running it again applies only the migrations not yet recorded in `__EFMigrationsHistory`. Apply it before the API's first start: the Data Protection key ring is stored in this database.
 
-## 12. Deploy the API with the Deploy API workflow
+## 12. Deploy the API with the CI/CD workflow
 
-The workflow `Deploy API` (`.github/workflows/deploy-api.yml`) builds, tests and deploys the API. Before its first run, set up GitHub (step 15) and apply the migrations (step 11).
+One workflow, `CI/CD` (`.github/workflows/ci-cd.yml`), tests every pull request into `main` and, on every push to `main`, tests once and then packages and deploys the API and the SPA. This step describes the workflow and the API's two jobs; step 13 describes the SPA's. Before the first deploy, set up GitHub (step 15) and apply the migrations (step 11).
 
-**What triggers it.** Every push to `main`, and a start by hand (`workflow_dispatch`). Runs share the concurrency group `deploy-api` with `cancel-in-progress: false`: a running deploy is never cancelled, and a newer run waits for it, replacing any run that was already waiting.
+**The jobs.**
 
-**What a run does.**
+| Job | When it runs | What it does |
+|---|---|---|
+| `Build and Test` | On every run | Builds `src/DM-Auth.sln` in Release and runs its tests, then installs the client's dependencies, lints the client and runs its tests. |
+| `Package the API` | Only for `refs/heads/main`, after `Build and Test` passed | Publishes `src/DMAuth.Web` and zips the output (below). |
+| `Deploy the API to vm-shared` | Only for `refs/heads/main`, after `Package the API` passed | Deploys the API package to `vm-shared` (below). |
+| `Package the SPA` | Only for `refs/heads/main`, after `Build and Test` passed | Checks `VITE_API_BASE_URL` and builds the SPA (step 13). |
+| `Deploy the SPA to vm-shared` | Only for `refs/heads/main`, after `Package the SPA` passed | Deploys the SPA package to `vm-shared` (step 13). |
 
-1. The job `Build, test and package` builds `src/DM-Auth.sln` in Release, runs its tests, publishes `src/DMAuth.Web` and zips the output. A failed build or test ends the run before anything is deployed.
-2. The job `Deploy to vm-shared` runs only for `refs/heads/main`, in the GitHub environment `production`. It signs in to Azure with OIDC as `id-dmauth-api-github` (no stored credential), uploads the package to the container `deploy-packages` in `stdmauthdeploy`, and creates or updates the Run Command `deploy-dmauth-api` on `vm-shared`, which runs `infra/scripts/deploy-dmauth.ps1` from the commit being deployed. The script downloads the package with the VM's own identity, checks its SHA-256 against the uploaded one, stops the `DMAuthApi` app pool, mirrors the package into `C:\inetpub\dmauth\api`, and starts the pool again. It writes no IIS configuration, so the pool's environment variables (step 8) and the site's HTTP to HTTPS redirect stay as `bootstrap-dmauth` set them; the published `web.config` replaces the site's.
-3. The step `Check the deploy script's outcome` reads the Run Command's instance view, prints the script's output and error, and fails the run unless `executionState` is `Succeeded` and `exitCode` is `0`. The `az vm run-command create` step cannot report a failed script by itself: without `treatFailureAsDeploymentFailure`, the provisioning state "would only reflect whether the run command was run or not by the extensions platform" ([Microsoft Learn: managed Run Commands](https://learn.microsoft.com/azure/virtual-machines/windows/run-command-managed#notes)).
+**What triggers it.**
+
+- **A pull request into `main`** runs only the `Build and Test` job of `CI/CD`. The four package and deploy jobs are skipped, because a pull request runs on `refs/pull/<number>/merge`, not on `refs/heads/main`. No job a pull request runs signs in to Azure or reads a secret or `VITE_API_BASE_URL`, so a pull request cannot deploy, and missing `production` secrets or an empty `VITE_API_BASE_URL` cannot fail it. `Build and Test` is the check the ruleset of step 15.6 requires before a pull request merges.
+- **A push to `main`**, that is a merged pull request, runs `Build and Test` once and then the package and deploy jobs: `Package the API` then `Deploy the API to vm-shared`, and `Package the SPA` then `Deploy the SPA to vm-shared`. Nothing deploys unless `Build and Test` passed: when it fails, all four package and deploy jobs are skipped.
+- **A run started by hand** (`workflow_dispatch`): see **Start a run by hand** below.
+
+**The API and the SPA deploy independently.** They package and deploy in separate jobs, so a failed SPA package, for example at the step `Check the API origin against apiHostName` with an empty or wrong `VITE_API_BASE_URL`, does not stop the API deploy: `Deploy the API to vm-shared` still runs, `Deploy the SPA to vm-shared` is skipped, and the run is red. The reverse holds too: a failed `Package the API` does not stop the SPA deploy.
+
+**Concurrency.** The deploy jobs use the job-level concurrency groups `deploy-api` (`Deploy the API to vm-shared`) and `deploy-spa` (`Deploy the SPA to vm-shared`), each with `cancel-in-progress: false`: a running deploy is never cancelled, and the deploy job of a newer run waits for it, replacing any deploy job of the same group that was already waiting. The groups are on the deploy jobs only, so a pull request's `Build and Test` never waits behind a deploy.
+
+**What the API's jobs do.**
+
+1. The job `Package the API` publishes `src/DMAuth.Web` in Release and zips the output with its files at the archive root. It does not run the tests again: `Build and Test` already passed on the same commit.
+2. The job `Deploy the API to vm-shared` runs only for `refs/heads/main`, in the GitHub environment `production`. It signs in to Azure with OIDC as `id-dmauth-api-github` (no stored credential), uploads the package to the container `deploy-packages` in `stdmauthdeploy`, and creates or updates the Run Command `deploy-dmauth-api` on `vm-shared`, which runs `infra/scripts/deploy-dmauth.ps1` from the commit being deployed. The script downloads the package with the VM's own identity, checks its SHA-256 against the uploaded one, stops the `DMAuthApi` app pool, mirrors the package into `C:\inetpub\dmauth\api`, and starts the pool again. It writes no IIS configuration, so the pool's environment variables (step 8) and the site's HTTP to HTTPS redirect stay as `bootstrap-dmauth` set them; the published `web.config` replaces the site's.
+3. The step `Check the deploy script's outcome` reads the Run Command's instance view, prints the script's output and error, and fails the job unless `executionState` is `Succeeded` and `exitCode` is `0`. The `az vm run-command create` step cannot report a failed script by itself: without `treatFailureAsDeploymentFailure`, the provisioning state "would only reflect whether the run command was run or not by the extensions platform" ([Microsoft Learn: managed Run Commands](https://learn.microsoft.com/azure/virtual-machines/windows/run-command-managed#notes)).
 
 A lifecycle rule deletes each staged package 7 days after it was written.
 
-**Start a run by hand** from GitHub (Actions, `Deploy API`, Run workflow, branch `main`), or:
+**Start a run by hand** from GitHub (Actions, `CI/CD`, Run workflow, branch `main`), or:
 
 ```powershell
-gh workflow run deploy-api.yml --ref main
+gh workflow run ci-cd.yml --ref main
 ```
 
-A run started on another branch builds and tests but skips the deploy job.
+A run started by hand on `main` runs `Build and Test` and then redeploys both the API and the SPA: there is no way to start one target alone. A run started by hand on a branch other than `main` runs only `Build and Test` and skips the package and deploy jobs.
 
 **Read a failed deploy.** The log of the step `Check the deploy script's outcome` shows the script's output. To read it yourself:
 
@@ -528,20 +546,18 @@ A good run writes an `[OK]` line for each of `parameters`, `startup`, `download`
 
 Re-run a failed run from its page in GitHub (Re-run jobs) once the cause is fixed.
 
-## 13. Deploy the SPA with the Deploy SPA workflow
+## 13. Deploy the SPA with the CI/CD workflow
 
-The workflow `Deploy SPA` (`.github/workflows/deploy-spa.yml`) works like `Deploy API`: the same triggers (every push to `main`, and `workflow_dispatch`), the same sign-in, staging and outcome check, its own concurrency group `deploy-spa` with `cancel-in-progress: false` (so an SPA push never cancels a waiting API deploy), and the Run Command `deploy-dmauth-spa`. Before its first run, set up GitHub (step 15).
+The SPA is packaged and deployed by two jobs of the same workflow `CI/CD` (`.github/workflows/ci-cd.yml`), `Package the SPA` and `Deploy the SPA to vm-shared`, on the same triggers as the API's jobs (step 12): after `Build and Test` passes, on a push to `main` or a run started by hand on `main`. `Deploy the SPA to vm-shared` has the same sign-in, staging and outcome check as `Deploy the API to vm-shared`, its own concurrency group `deploy-spa` with `cancel-in-progress: false` (so an SPA deploy never cancels a waiting API deploy), and the Run Command `deploy-dmauth-spa`. Before the first deploy, set up GitHub (step 15).
 
-**What a run does.**
+The SPA's jobs and the API's jobs are separate: a failure in `Package the SPA` or `Deploy the SPA to vm-shared` does not stop `Deploy the API to vm-shared`, and a failure in the API's jobs does not stop the SPA deploy (step 12).
 
-1. The job `Lint, test and package` first checks that the repository variable `VITE_API_BASE_URL` (step 15.4) has the origin `https://<apiHostName>`, reading `apiHostName` from `infra/dmauth.bicepparam` (`.github/scripts/check-api-origin.mjs`), and stops the run otherwise: that is the only API origin the SPA's Content-Security-Policy `connect-src` admits. It then installs the client's dependencies, lints, tests and builds the client with that `VITE_API_BASE_URL` baked in (`src/DMAuth.Client/src/api/client.ts`), and refuses a build output that holds a `web.config`. A failed check, lint or test ends the run before anything is deployed.
-2. The job `Deploy to vm-shared` stages the package and runs `infra/scripts/deploy-dmauth.ps1` through `deploy-dmauth-spa`. The script requires `C:\inetpub\dmauth\spa\web.config`, which `bootstrap-dmauth` writes; copies every file of the build except any `web.config` into `C:\inetpub\dmauth\spa` without deleting anything there; copies `index.html` last, so it is served only once the assets it references are in place; and fails if `web.config` changed. That `web.config` carries the security headers, the SPA fallback and the HTTP to HTTPS redirect. Files left over from an earlier build stay and are harmless.
+**What the SPA's jobs do.**
 
-**Start a run by hand** from GitHub (Actions, `Deploy SPA`, Run workflow, branch `main`), or:
+1. The job `Package the SPA` first checks, in the step `Check the API origin against apiHostName`, that the repository variable `VITE_API_BASE_URL` (step 15.4) has the origin `https://<apiHostName>`, reading `apiHostName` from `infra/dmauth.bicepparam` (`.github/scripts/check-api-origin.mjs`), and stops the job otherwise: that is the only API origin the SPA's Content-Security-Policy `connect-src` admits. It then installs the client's dependencies and builds the client with that `VITE_API_BASE_URL` baked in (`src/DMAuth.Client/src/api/client.ts`), and refuses a build output that holds a `web.config`. The client's lint and tests already ran in `Build and Test`. A failed check or build ends the SPA's jobs before anything of the SPA is deployed.
+2. The job `Deploy the SPA to vm-shared` stages the package and runs `infra/scripts/deploy-dmauth.ps1` through `deploy-dmauth-spa`. The script requires `C:\inetpub\dmauth\spa\web.config`, which `bootstrap-dmauth` writes; copies every file of the build except any `web.config` into `C:\inetpub\dmauth\spa` without deleting anything there; copies `index.html` last, so it is served only once the assets it references are in place; and fails if `web.config` changed. That `web.config` carries the security headers, the SPA fallback and the HTTP to HTTPS redirect. Files left over from an earlier build stay and are harmless.
 
-```powershell
-gh workflow run deploy-spa.yml --ref main
-```
+**Start a run by hand** as in step 12, with `gh workflow run ci-cd.yml --ref main`: the run redeploys both the API and the SPA, because there is no way to start the SPA alone.
 
 **Read a failed deploy** as in step 12, with the SPA's Run Command:
 
@@ -597,15 +613,15 @@ If it fails:
 
 When all three checks pass, register the OAuth clients again (step 5) and point their applications at `https://<apiHostName>`.
 
-## 15. GitHub setup for the deploy workflows
+## 15. GitHub setup for the CI/CD workflow
 
-The workflows need Azure resources and GitHub settings that only you can create. Do this once, in this order, before the first workflow run. Run the `gh` commands from the repository root (step 2).
+The deploy jobs of `CI/CD` need Azure resources and GitHub settings that only you can create. Do this once, in this order, before the first deploy. Run the `gh` commands from the repository root (step 2).
 
-A push to `main` runs both workflows. A run that starts before this setup is complete fails without deploying; start it again by hand (steps 12 and 13) when the setup is done. A workflow run that references an environment that does not exist creates it, with no protection rule ([GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)): if a run referenced `production` before you created it, give it the branch rule of step 15.2.
+A push to `main` runs the package and deploy jobs of `CI/CD`. The API and the SPA deploy independently (step 12), and each needs its own part of this setup: the API steps 15.1 to 15.3, the SPA those and step 15.4. A run that starts before this setup is complete deploys each target whose part is done and fails only a target whose part is missing: the API at `Sign in to Azure` in `Deploy the API to vm-shared` when the secrets of step 15.3 or the federated subject of step 15.1 are missing, and the SPA at `Check the API origin against apiHostName` in `Package the SPA` when `VITE_API_BASE_URL` is not set (step 15.4), or otherwise at `Sign in to Azure` in `Deploy the SPA to vm-shared` for the same reasons as the API. With steps 15.1 to 15.3 done and step 15.4 not, for example, the API deploys and only `Package the SPA` fails. When the setup is done, start a run by hand on `main` (step 12). Pull requests are not affected: `Build and Test`, the only job a pull request runs, reads no secret and no variable. A workflow run that references an environment that does not exist creates it, with no protection rule ([GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)): if a run referenced `production` before you created it, give it the branch rule of step 15.2.
 
 ### 15.1 Staging storage, role grants and the federated subject
 
-An environment deployed before the deploy workflows existed has none of their Azure resources, and its federated credential `github-main` still names the subject `repo:dmarquez-dev/dm-auth:ref:refs/heads/main`. Re-run the DM Auth deployment (step 7, `what-if` then `create`) before the first workflow run. On a new environment, step 7 has already done this. The deployment creates or updates:
+An environment deployed before the GitHub deploy of ADR-012 existed has none of its Azure resources, and its federated credential `github-main` still names the subject `repo:dmarquez-dev/dm-auth:ref:refs/heads/main`. Re-run the DM Auth deployment (step 7, `what-if` then `create`) before the first deploy. On a new environment, step 7 has already done this. The deployment creates or updates:
 
 - the staging storage account `stdmauthdeploy` with the private container `deploy-packages` (no anonymous access, no shared-key access, TLS 1.2 or later);
 - the three role grants, each scoped as narrowly as its use:
@@ -652,7 +668,7 @@ The SPA's build reads the API's origin from the repository variable `VITE_API_BA
 gh variable set VITE_API_BASE_URL --body https://api.auth.dmauth.dev
 ```
 
-It must be `https://` followed by `apiHostName` from `infra/dmauth.bicepparam`; the `Deploy SPA` workflow refuses any other origin (step 13). It is a repository variable, not an environment one, because the build job runs outside the `production` environment.
+It must be `https://` followed by `apiHostName` from `infra/dmauth.bicepparam`. The variable is read by the job `Package the SPA`, whose step `Check the API origin against apiHostName` refuses any other origin (step 13). It is a repository variable, not an environment one, because `Package the SPA` runs outside the `production` environment.
 
 ### 15.5 Delete the old secrets
 
@@ -666,11 +682,47 @@ gh secret delete AZUREAPPSERVICE_SUBSCRIPTIONID_9140CA4C482D479FA7C5CEAE4AA4961D
 gh secret delete AZURE_STATIC_WEB_APPS_API_TOKEN_PURPLE_ISLAND_0B65CA11E
 ```
 
-Then start the first deploys by hand (steps 12 and 13), or merge a change to `main`.
+### 15.6 Protect `main` with the ruleset
+
+`.github/rulesets/main.json` is the repository ruleset `main`. Once applied, it enforces on the branch `main`:
+
+- a pull request is required for every change to `main`, with 0 approving reviews required, so you can merge your own;
+- the status check `Build and Test`, reported by the `Build and Test` job of `CI/CD` from GitHub Actions, must pass before a pull request merges. The branch need not be up to date with `main` first: the push to `main` runs `Build and Test` again on the merge commit before anything deploys;
+- merge commits only: a squash or rebase merge into `main` is refused;
+- force pushes to `main` and deleting `main` are blocked;
+- there are no bypass actors, so no role, team or app can bypass these rules.
+
+Applying or updating the ruleset needs a repository admin: the account `gh` is signed in as must hold the Administration repository permission (write). Run the commands from the repository root, on an up-to-date `main` that holds `.github/rulesets/main.json` and `.github/workflows/ci-cd.yml`.
+
+Apply it:
+
+```powershell
+gh api --method POST repos/dmarquez-dev/dm-auth/rulesets --input .github/rulesets/main.json
+```
+
+Without admin rights `gh api` fails (HTTP 403 or 404) and nothing is created.
+
+Check it:
+
+```powershell
+gh api repos/dmarquez-dev/dm-auth/rulesets
+```
+
+The list shows the ruleset `main` with `enforcement` `active`; note its `id`.
+
+**If the ruleset `main` already exists**, for example after a change to `.github/rulesets/main.json`, do not apply it again with `POST` (what a second `POST` does was not checked). Update it in place instead, with the `id` the check command lists for `main` in place of `<ruleset-id>`:
+
+```powershell
+gh api --method PUT repos/dmarquez-dev/dm-auth/rulesets/<ruleset-id> --input .github/rulesets/main.json
+```
+
+Run the check command again after an update.
+
+Once the ruleset is applied, a direct push to `main` is refused, and a merged pull request is the only way onto `main` (step 16). Start the first deploy by hand on `main` (step 12), or merge a pull request into `main`.
 
 ## 16. Re-running and day-to-day operation
 
-- **Deploying**: every push to `main` deploys the API and the SPA through their workflows (steps 12 and 13), after their tests pass. Database migrations stay manual (step 11).
+- **Deploying**: every pull request merged into `main` runs the tests and deploys both the API and the SPA through `CI/CD` (steps 12 and 13): `Build and Test` runs once on the merge commit, and nothing deploys unless it passed. Once the ruleset of step 15.6 is applied, a direct push to `main` is refused, so every change reaches `main`, and production, through a merged pull request; a run started by hand on `main` (step 12) redeploys what is already there. Database migrations stay manual (step 11).
 - **Re-running the shared deployment** is safe: `bootstrap-host` skips every step whose outcome already holds. Set `SHARED_SUBSCRIPTION_ID` and `SHARED_ADMIN_SOURCE_PREFIX` first (step 3.3); the password comes from `vm-admin-password` in `kv-dm-shared`.
 - **Your home IP address changed**: set `SHARED_ADMIN_SOURCE_PREFIX` to the new IPv4 address with `/32` (step 3.3) and re-run the shared deployment.
 - **Re-running the DM Auth deployment** rewrites the SPA's `web.config`, resets the six API variables, and removes any other variable on the `DMAuthApi` pool (step 8). It creates no duplicate pool, site, binding, login or user, and updates the staging storage, the role grants and the federated credential in place.
@@ -680,6 +732,6 @@ Then start the first deploys by hand (steps 12 and 13), or merge a change to `ma
   & "$env:windir\System32\inetsrv\appcmd.exe" set site /site.name:DMAuthApi "/-bindings.[protocol='http',bindingInformation='*:80:<old-apiHostName>']"
   ```
 
-  Then run win-acme for the new name (step 10.2), and remove the old `https` binding the same way. For a new API host name, set the repository variable `VITE_API_BASE_URL` to the new origin (step 15.4) and run `Deploy SPA` again (step 13): the SPA workflow refuses a variable that does not match `apiHostName`. A new API host name is a new issuer: existing tokens stop validating and client applications must be updated.
+  Then run win-acme for the new name (step 10.2), and remove the old `https` binding the same way. For a new API host name, set the repository variable `VITE_API_BASE_URL` to the new origin (step 15.4) and start `CI/CD` again by hand on `main` (step 12): its job `Package the SPA` refuses a variable that does not match `apiHostName` (step 13). A new API host name is a new issuer: existing tokens stop validating and client applications must be updated.
 - **Patching**: Windows updates install automatically (`patchMode: 'AutomaticByOS'` in `infra/modules/shared-vm.bicep`). SQL Server updates, the Hosting Bundle and win-acme are yours to keep current.
 - **Backups**: nothing backs up the `DMAuth` database for you. Schedule `BACKUP DATABASE [DMAuth]` on the VM (for example with Task Scheduler and `Invoke-Sqlcmd`) and copy the backups off the VM.

@@ -1,0 +1,80 @@
+{
+  "session": "20261215-1739-merge-gated-deploy",
+  "updatedAt": "2026-12-15T19:02:59Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261215-1739-merge-gated-deploy",
+  "branch": "ci/merge-gated-deploy",
+  "verification": [
+    {
+      "command": "node <scratch>/yaml-parse.cjs <main checkout>/src/DMAuth.Client/node_modules/js-yaml <workflow files>",
+      "runnable": true,
+      "probe": "ok ci.yml keys=name,on,permissions,jobs / ok deploy-api.yml ... / ok deploy-spa.yml ..., exit=0; must-fail control bad.yml: FAIL bad.yml missed comma between flow collection entries (5:1), exit=1"
+    },
+    {
+      "command": "node --check .github/scripts/check-api-origin.mjs",
+      "runnable": true,
+      "probe": "no output, exit=0; must-fail control bad.mjs: SyntaxError, exit=1"
+    },
+    {
+      "command": "pwsh <scratch>/ps-parse.ps1 -Path infra/scripts/deploy-dmauth.ps1",
+      "runnable": true,
+      "probe": "deploy-dmauth.ps1 errors=0, exit=0; must-fail control bad.ps1: bad.ps1 errors=2, exit=1"
+    },
+    {
+      "command": "actionlint",
+      "runnable": false,
+      "probe": "re-probed at tip 07111ec: command -v actionlint printed nothing, exit=1"
+    },
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release --no-restore",
+      "runnable": false,
+      "probe": "re-probed in the worktree at tip 07111ec: error NETSDK1004 (assets file not found, run a NuGet package restore), 6 Error(s), exit=1"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": false,
+      "probe": "re-probed in the worktree at tip 07111ec: no output, exit=0 (nothing built, so nothing ran)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": false,
+      "probe": "re-probed in the worktree at tip 07111ec: 'eslint' is not recognized as an internal or external command, exit=1"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test",
+      "runnable": false,
+      "probe": "re-probed in the worktree at tip 07111ec: 'vitest' is not recognized as an internal or external command, exit=1"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "ef270d13b50176631ef4423562a831e519cfee05", "model": "opus", "revisionRounds": 0, "commit": "72d1cf0501b531ff5c0f7b44bd7ad46fb0a27241" },
+    { "id": "T2", "status": "done", "startRef": "72d1cf0501b531ff5c0f7b44bd7ad46fb0a27241", "model": "opus", "revisionRounds": 1, "commit": "9fe7d1592ffea124be35b706dd7155044c196977", "note": "Revision round 1 was a Gate 3 fix-now on round-1 advisories A1 and A2; the round-1 commit was 07111ec." },
+    { "id": "T3", "status": "done", "startRef": "72d1cf0501b531ff5c0f7b44bd7ad46fb0a27241", "model": "opus", "revisionRounds": 1, "commit": "a337cbe1fd2781f3b689eeb12f37dd2c64f63b3b", "note": "Revision round 1 was a Gate 3 fix-now on round-1 advisory A1; the round-1 commit was 06ebc6e." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How should the pipeline be shaped so that tests and deploys run on a merge into main?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "One CI/CD workflow",
+      "options": [
+        {
+          "summary": "One CI/CD workflow replacing ci.yml, deploy-api.yml and deploy-spa.yml",
+          "rationale": "A pull request runs the tests; a push to main runs the same tests once, then the API and SPA deploys only if they passed, so a merge no longer runs the suites three times in separate workflows.",
+          "evidence": { "kind": "repo", "sources": [".github/workflows/ci.yml", ".github/workflows/deploy-api.yml", ".github/workflows/deploy-spa.yml"] }
+        },
+        {
+          "summary": "Keep the three workflows and add only the ruleset",
+          "rationale": "Smallest change: the ruleset alone makes a merged pull request the only route to main, but each deploy workflow still builds and tests on its own.",
+          "evidence": { "kind": "repo", "sources": [".github/workflows/deploy-api.yml", ".github/workflows/deploy-spa.yml"] }
+        },
+        {
+          "summary": "Deploy on pull_request closed with merged == true",
+          "rationale": "Not recommended: the run's ref is not refs/heads/main, so the production environment's main-only rule would refuse the deploy.",
+          "evidence": { "kind": "repo", "sources": [".github/workflows/deploy-api.yml", "docs/deployment.md"] }
+        }
+      ]
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 2 }
+}

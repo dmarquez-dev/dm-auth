@@ -1,7 +1,8 @@
 // Checks that the SPA's API base URL has the one origin the SPA's Content-Security-Policy admits.
 // bootstrap-dmauth writes https://<apiHostName> into the SPA's connect-src, reading apiHostName from
 // infra/dmauth.bicepparam, so a build whose VITE_API_BASE_URL has any other origin would be blocked
-// by the browser on every API call. The Deploy SPA workflow runs this before it builds or uploads.
+// by the browser on every API call. The Package the SPA job of the CI/CD workflow runs this before
+// it builds or uploads.
 //
 // Usage: node .github/scripts/check-api-origin.mjs <api base url> <parameter file>
 //
