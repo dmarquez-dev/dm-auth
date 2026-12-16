@@ -1,5 +1,7 @@
 import { Outlet } from 'react-router-dom'
 
+import { AppVersion } from './AppVersion'
+
 export function PublicLayout() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
@@ -9,6 +11,9 @@ export function PublicLayout() {
         </div>
         <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
           <Outlet />
+        </div>
+        <div className="mt-6 text-center">
+          <AppVersion />
         </div>
       </div>
     </div>

@@ -24,8 +24,8 @@ export const clientApi = {
     apiClient.delete<void>(`/api/clients/${id}`),
 
   deactivateClient: (id: string) =>
-    apiClient.post<void>(`/api/clients/${id}/deactivate`),
+    apiClient.post<void>(`/api/clients/${id}/deactivate`, undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
 
   reactivateClient: (id: string) =>
-    apiClient.post<void>(`/api/clients/${id}/reactivate`),
+    apiClient.post<void>(`/api/clients/${id}/reactivate`, undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
 }
