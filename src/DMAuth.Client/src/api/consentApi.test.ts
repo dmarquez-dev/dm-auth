@@ -26,4 +26,16 @@ describe('consentApi', () => {
     await consentApi.getConsentClient('my-app')
     expect(apiClient.get).toHaveBeenCalledWith('/connect/consent/client', { params: { client_id: 'my-app' } })
   })
+
+  it('listConsents() GETs /api/consents', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: [] })
+    await consentApi.listConsents()
+    expect(apiClient.get).toHaveBeenCalledWith('/api/consents')
+  })
+
+  it('revokeConsent() DELETEs /api/consents/{consentId}', async () => {
+    vi.mocked(apiClient.delete).mockResolvedValueOnce({ data: undefined })
+    await consentApi.revokeConsent('consent-1')
+    expect(apiClient.delete).toHaveBeenCalledWith('/api/consents/consent-1')
+  })
 })
