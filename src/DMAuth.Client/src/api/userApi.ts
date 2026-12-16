@@ -10,6 +10,10 @@ export interface ChangePasswordRequest {
   newPassword: string
 }
 
+export interface DeleteAccountRequest {
+  currentPassword: string
+}
+
 export const userApi = {
   getProfile: () =>
     apiClient.get<User>('/api/users/me'),
@@ -19,4 +23,7 @@ export const userApi = {
 
   changePassword: (request: ChangePasswordRequest) =>
     apiClient.post<void>('/api/users/me/change-password', request),
+
+  deleteAccount: (request: DeleteAccountRequest) =>
+    apiClient.post<void>('/api/users/me/delete', request),
 }
