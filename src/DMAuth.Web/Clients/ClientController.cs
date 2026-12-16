@@ -1,10 +1,13 @@
+using DMAuth.Application.Features.Clients.Deactivate;
 using DMAuth.Application.Features.Clients.Delete;
 using DMAuth.Application.Features.Clients.GetById;
 using DMAuth.Application.Features.Clients.GetByOwner;
+using DMAuth.Application.Features.Clients.Reactivate;
 using DMAuth.Application.Features.Clients.Register;
 using DMAuth.Application.Features.Clients.UpdateRegistration;
 using DMAuth.Web.Clients.Requests;
 using DMAuth.Web.Common;
+using DMAuth.Web.Common.Csrf;
 using DMAuth.Web.Common.CurrentUser;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -140,7 +143,8 @@ public sealed class ClientController(
 	}
 
 	/// <summary>
-	///		Deactivates a client registration, preventing it from initiating further OAuth 2.0 flows.
+	///		Deactivates a client registration, preventing it from initiating further OAuth 2.0 flows
+	///		until it is reactivated.
 	/// </summary>
 	/// <param name="id">
 	///		The identifier of the client to deactivate.
@@ -148,11 +152,74 @@ public sealed class ClientController(
 	/// <param name="cancellationToken">
 	///		A token to cancel the operation.
 	/// </param>
-	[HttpDelete("{id:guid}")]
+	[HttpPost("{id:guid}/deactivate")]
+	[RequireXRequestedWithHeader]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 	[ProducesResponseType(StatusCodes.Status403Forbidden)]
 	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	[ProducesResponseType(StatusCodes.Status409Conflict)]
+	public async Task<IActionResult> DeactivateAsync(
+		Guid id,
+		CancellationToken cancellationToken)
+	{
+		var command = new DeactivateClientCommand(id, currentUserService.UserId);
+
+		var result = await Mediator.Send(command, cancellationToken);
+
+		return result.IsSuccess
+			? NoContent()
+			: MapError(result);
+	}
+
+	/// <summary>
+	///		Reactivates an inactive client registration, allowing it to initiate OAuth 2.0 flows again.
+	/// </summary>
+	/// <param name="id">
+	///		The identifier of the client to reactivate.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	[HttpPost("{id:guid}/reactivate")]
+	[RequireXRequestedWithHeader]
+	[ProducesResponseType(StatusCodes.Status204NoContent)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
+	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	[ProducesResponseType(StatusCodes.Status409Conflict)]
+	public async Task<IActionResult> ReactivateAsync(
+		Guid id,
+		CancellationToken cancellationToken)
+	{
+		var command = new ReactivateClientCommand(id, currentUserService.UserId);
+
+		var result = await Mediator.Send(command, cancellationToken);
+
+		return result.IsSuccess
+			? NoContent()
+			: MapError(result);
+	}
+
+	/// <summary>
+	///		Permanently deletes an inactive client registration; an active client must be deactivated
+	///		first.
+	/// </summary>
+	/// <param name="id">
+	///		The identifier of the client to delete.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	[HttpDelete("{id:guid}")]
+	[ProducesResponseType(StatusCodes.Status204NoContent)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
+	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	[ProducesResponseType(StatusCodes.Status409Conflict)]
 	public async Task<IActionResult> DeleteAsync(
 		Guid id,
 		CancellationToken cancellationToken)
