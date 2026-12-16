@@ -499,14 +499,15 @@ One workflow, `CI/CD` (`.github/workflows/ci-cd.yml`), tests every pull request 
 | Job | When it runs | What it does |
 |---|---|---|
 | `Build and Test` | On every run | Builds `src/DM-Auth.sln` in Release and runs its tests, then installs the client's dependencies, lints the client and runs its tests. |
-| `Package the API` | Only for `refs/heads/main`, after `Build and Test` passed | Publishes `src/DMAuth.Web`, generates the migrations script and zips the output (below). |
+| `Compute the version` | Only for `refs/heads/main`, beside `Build and Test` | Computes the build version once for the run from a full-history checkout (step 12.1). |
+| `Package the API` | Only for `refs/heads/main`, after `Build and Test` and `Compute the version` passed | Publishes `src/DMAuth.Web` stamped with the version, generates the migrations script and zips the output (below). |
 | `Deploy the API to vm-shared` | Only for `refs/heads/main`, after `Package the API` passed | Deploys the API package to `vm-shared` (below). |
-| `Package the SPA` | Only for `refs/heads/main`, after `Build and Test` passed | Checks `VITE_API_BASE_URL` and builds the SPA (step 13). |
+| `Package the SPA` | Only for `refs/heads/main`, after `Build and Test` and `Compute the version` passed | Checks `VITE_API_BASE_URL` and builds the SPA stamped with the version (step 13). |
 | `Deploy the SPA to vm-shared` | Only for `refs/heads/main`, after `Package the SPA` passed | Deploys the SPA package to `vm-shared` (step 13). |
 
 **What triggers it.**
 
-- **A pull request into `main`** runs only the `Build and Test` job of `CI/CD`. The four package and deploy jobs are skipped, because a pull request runs on `refs/pull/<number>/merge`, not on `refs/heads/main`. No job a pull request runs signs in to Azure or reads a secret or `VITE_API_BASE_URL`, so a pull request cannot deploy, and missing `production` secrets or an empty `VITE_API_BASE_URL` cannot fail it. `Build and Test` is the check the ruleset of step 15.6 requires before a pull request merges.
+- **A pull request into `main`** runs only the `Build and Test` job of `CI/CD`. `Compute the version` and the four package and deploy jobs are skipped, because a pull request runs on `refs/pull/<number>/merge`, not on `refs/heads/main`. No job a pull request runs signs in to Azure or reads a secret or `VITE_API_BASE_URL`, so a pull request cannot deploy, and missing `production` secrets or an empty `VITE_API_BASE_URL` cannot fail it. `Build and Test` is the check the ruleset of step 15.6 requires before a pull request merges.
 - **A push to `main`**, that is a merged pull request, runs `Build and Test` once and then the package and deploy jobs: `Package the API` then `Deploy the API to vm-shared`, and `Package the SPA` then `Deploy the SPA to vm-shared`. Nothing deploys unless `Build and Test` passed: when it fails, all four package and deploy jobs are skipped.
 - **A run started by hand** (`workflow_dispatch`): see **Start a run by hand** below.
 
@@ -516,7 +517,7 @@ One workflow, `CI/CD` (`.github/workflows/ci-cd.yml`), tests every pull request 
 
 **What the API's jobs do.**
 
-1. The job `Package the API` publishes `src/DMAuth.Web` in Release and generates the migrations script from that build. Its step `Restore the .NET local tools` runs `dotnet tool restore`, which restores the `dotnet-ef` pinned in `.config/dotnet-tools.json` (step 2). Its step `Generate the migrations script` then runs `dotnet ef migrations script --idempotent` on the Release build just published, with `ASPNETCORE_ENVIRONMENT` set to `Production` and `KeyVault__Enabled` to `false`, and fails if the script is empty. The tools then read only `appsettings.json`, `appsettings.Production.json` and the environment: the step uses no secret, no user secret and no Key Vault, signs in to nothing and opens no database connection. A warning that the Entity Framework tools are older than the runtime is expected and does not fail the step. The job zips the publish output with its files at the archive root and hands the zip and the script, `dmauth-migrations.sql`, to the deploy job. It does not run the tests again: `Build and Test` already passed on the same commit.
+1. The job `Package the API` publishes `src/DMAuth.Web` in Release, passing the run's version (step 12.1) to `dotnet publish` as `-p:InformationalVersion`, and generates the migrations script from that build. Its step `Restore the .NET local tools` runs `dotnet tool restore`, which restores the `dotnet-ef` pinned in `.config/dotnet-tools.json` (step 2). Its step `Generate the migrations script` then runs `dotnet ef migrations script --idempotent` on the Release build just published, with `ASPNETCORE_ENVIRONMENT` set to `Production` and `KeyVault__Enabled` to `false`, and fails if the script is empty. The tools then read only `appsettings.json`, `appsettings.Production.json` and the environment: the step uses no secret, no user secret and no Key Vault, signs in to nothing and opens no database connection. A warning that the Entity Framework tools are older than the runtime is expected and does not fail the step. The job zips the publish output with its files at the archive root and hands the zip and the script, `dmauth-migrations.sql`, to the deploy job. It does not run the tests again: `Build and Test` already passed on the same commit.
 2. The job `Deploy the API to vm-shared` runs only for `refs/heads/main`, in the GitHub environment `production`. It signs in to Azure with OIDC as `id-dmauth-api-github` (no stored credential). Its step `Upload the package to staging storage` uploads the package and the migrations script, each as its own blob, to the container `deploy-packages` in `stdmauthdeploy`: `api/<commit>-<run id>-<attempt>.zip` and, beside it, `api/<commit>-<run id>-<attempt>.sql`. The job then creates or updates the Run Command `deploy-dmauth-api` on `vm-shared`, which runs `infra/scripts/deploy-dmauth.ps1` from the commit being deployed with the URL and SHA-256 of each blob as the parameters `PackageUrl`, `PackageSha256`, `MigrationsUrl` and `MigrationsSha256`. The script, in this order:
    - downloads the package and the migrations script with the VM's own identity and checks the SHA-256 of each against the uploaded one, before anything is extracted or applied (steps `download` and `verify`);
    - extracts the package and checks its content: `DMAuth.Web.dll` and `web.config` must be at its root (steps `extract` and `package`). Up to here neither the pool nor the site folder has been touched;
@@ -546,6 +547,7 @@ A good API run writes an `[OK]` line for each of `parameters`, `startup`, `downl
 
 | Failed step | What to check |
 |---|---|
+| `Compute the version` (workflow job) | The log's `compute-version: <reason>` line names the input it refused, for example a `DmAuthMajorMinorVersion` in `Directory.Build.props` that is missing, duplicated or not `<digits>.<digits>`. Neither package job runs, so neither the API nor the SPA deploys; fix the property in a pull request (step 12.1). |
 | `Sign in to Azure` (workflow step) | The `production` environment secrets (step 15.3), or a federated credential that does not yet name `environment:production` (step 15.1). |
 | `Restore the .NET local tools` or `Generate the migrations script` (workflow steps of `Package the API`) | The pinned `dotnet-ef` could not be restored, the tools could not build the API's host in `Production` with Key Vault off (for example a configuration change that throws at startup), or the script came out empty. Nothing of the API deploys; the SPA's jobs are not affected. |
 | `Upload the package to staging storage` or `Run the deploy script on vm-shared` (workflow steps) | A role grant of step 15.1 that is missing or not yet in effect. |
@@ -557,6 +559,18 @@ A good API run writes an `[OK]` line for each of `parameters`, `startup`, `downl
 | `[FAIL] api site` | The pool did not stop or start, or the copy failed. On the VM, the copy's log is `C:\ProgramData\DMBootstrap\deploy\api\robocopy.log`, and a startup failure of the API is in Event Viewer (step 14.3). |
 
 Re-run a failed run from its page in GitHub (Re-run jobs) once the cause is fixed.
+
+### 12.1 The build version
+
+Every deployed build carries one version, `MAJOR.MINOR.PATCH+<7-character sha>`, for example `1.0.57+4902a3a`:
+
+- **MAJOR.MINOR** is the `DmAuthMajorMinorVersion` property in `Directory.Build.props`, currently `1.0`, and is declared nowhere else. Bump it by changing that value in a pull request; the deploy of its merge carries the new MAJOR.MINOR.
+- **PATCH** is `git rev-list --count --first-parent HEAD` at the built commit, the number of commits on the first-parent line of `main`, so it rises with every merged pull request. The job `Compute the version` checks out the full history (`fetch-depth: 0`) to count it; a default shallow checkout holds one commit. PATCH does not reset when MAJOR.MINOR changes: a bump from `1.0` to `1.1` after `1.0.80` deploys as `1.1.81`.
+- **The sha** is the first 7 characters of the built commit's sha.
+
+The job `Compute the version` computes the value once per run, with `.github/scripts/compute-version.mjs`, and both package jobs stamp that one value: `Package the API` passes it to `dotnet publish` as `-p:InformationalVersion`, and `Package the SPA` builds the client with it as `VITE_APP_VERSION`. A pull request never runs the job.
+
+Local and other unstamped builds (`dotnet build`, `dotnet run`, `dotnet publish` with no version passed, or the client built or served without `VITE_APP_VERSION`) read `1.0.0-dev`. The running API serves its version without a session at `GET /api/version`, as `{"version":"<version>"}`, and the SPA shows it in the footer of the signed-in sidebar and of the public pages. After a deploy both read the version the run's `Compute the version` log printed, `Version: <version>`.
 
 ## 13. Deploy the SPA with the CI/CD workflow
 

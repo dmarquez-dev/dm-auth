@@ -9,6 +9,10 @@
 # request merges; the package and deploy jobs run only on refs/heads/main and only after it passes.
 # The SPA build is refused unless VITE_API_BASE_URL has the origin https://<apiHostName> that
 # infra/dmauth.bicepparam names, the only API origin the SPA's Content-Security-Policy admits.
+# The job version (Compute the version), also only on refs/heads/main, computes the build version
+# once per run from a full-history checkout, MAJOR.MINOR.PATCH+<7-character sha> with MAJOR.MINOR
+# from Directory.Build.props and PATCH the first-parent commit count, and both package jobs stamp
+# that one value: the API publish as its InformationalVersion, the SPA build as VITE_APP_VERSION.
 
 name: CI/CD
 
@@ -61,9 +65,37 @@ jobs:
         run: npm test
         working-directory: src/DMAuth.Client
 
+  # The version is MAJOR.MINOR.PATCH+<7-character sha>: MAJOR.MINOR from Directory.Build.props, PATCH the
+  # first-parent commit count, which needs the full history rather than the default shallow checkout.
+  version:
+    name: Compute the version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Each assignment is a statement of its own, so the step stops when git or the script fails.
+      - name: Compute the version
+        id: compute
+        run: |
+          commit_count="$(git rev-list --count --first-parent HEAD)"
+          version="$(node .github/scripts/compute-version.mjs Directory.Build.props "$commit_count" "$GITHUB_SHA")"
+          echo "Version: ${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
   package-api:
     name: Package the API
-    needs: test
+    needs: [test, version]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -77,7 +109,9 @@ jobs:
           global-json-file: global.json
 
       - name: Publish API
-        run: dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o "$RUNNER_TEMP/api-publish"
+        env:
+          DMAUTH_VERSION: ${{ needs.version.outputs.version }}
+        run: dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o "$RUNNER_TEMP/api-publish" -p:InformationalVersion="$DMAUTH_VERSION"
 
       - name: Restore the .NET local tools
         run: dotnet tool restore
@@ -205,7 +239,7 @@ jobs:
 
   package-spa:
     name: Package the SPA
-    needs: test
+    needs: [test, version]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -232,6 +266,7 @@ jobs:
       - name: Build client
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_APP_VERSION: ${{ needs.version.outputs.version }}
         run: npm run build
         working-directory: src/DMAuth.Client
 
