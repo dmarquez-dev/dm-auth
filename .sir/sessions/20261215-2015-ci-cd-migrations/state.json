@@ -1,0 +1,118 @@
+{
+  "session": "20261215-2015-ci-cd-migrations",
+  "updatedAt": "2026-12-16T00:51:56Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261215-2015-ci-cd-migrations",
+  "branch": "feat/ci-cd-migrations",
+  "verification": [
+    {
+      "command": "node <scratch>/yaml-parse.cjs <main checkout>/src/DMAuth.Client/node_modules/js-yaml .github/workflows/ci-cd.yml",
+      "runnable": true,
+      "probe": "ok ci-cd.yml keys=name,on,permissions,jobs, exit=0; must-fail control bad.yml: FAIL bad.yml missed comma between flow collection entries (3:1), exit=1"
+    },
+    {
+      "command": "powershell.exe -NoProfile -File <scratch>/ps-parse.ps1 -Path infra/scripts/deploy-dmauth.ps1",
+      "runnable": true,
+      "probe": "deploy-dmauth.ps1 errors=0 (PS 5.1.26100.8875), exit=0; must-fail control bad.ps1: bad.ps1 errors=2, exit=1"
+    },
+    {
+      "command": "dotnet ef --version",
+      "runnable": true,
+      "probe": "Entity Framework Core .NET Command-line Tools 10.0.3, exit=0 (a global tool, not the 10.0.15 the session pins)"
+    },
+    {
+      "command": "actionlint",
+      "runnable": false,
+      "probe": "re-probed at session tip 4e71103: command -v actionlint printed nothing, exit=1"
+    },
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release --no-restore",
+      "runnable": false,
+      "probe": "re-probed at session tip 4e71103 in the worktree: 6 Error(s) (NETSDK1004, no project.assets.json: no task restored in the worktree), exit=1"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": false,
+      "probe": "re-probed at session tip 4e71103 in the worktree: no output, exit=0 (nothing built to test)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": false,
+      "probe": "re-probed at session tip 4e71103 in the worktree: 'eslint' is not recognized as an internal or external command, exit=1"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "04ce3291eed0f107a13e5da32baca5ad8d966688", "commit": "dc7ad893736fe7ad986cdedca0997530b09c0d64", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "04ce3291eed0f107a13e5da32baca5ad8d966688", "commit": "bb982cedff4d1095ec92a76438454a41f9e7e072", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 1, "startRef": "bb982cedff4d1095ec92a76438454a41f9e7e072", "commit": "11a6dd93c9375cdf9c979f8a24a3196b5699cc73", "model": "opus", "note": "Gate 3 revision round 1 (D1 under amendment A1, T3 A1, T3 A2) committed as 11a6dd9 on top of the round-0 commit 4e71103; recorded done to revising to done." },
+    { "id": "T4", "status": "done", "revisionRounds": 0, "startRef": "04ce3291eed0f107a13e5da32baca5ad8d966688", "commit": "9c6664c7842c55dbc9bf253379dd0db3ba3fa8f2", "model": "opus" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Fold backlog rows 133 ($WarningPreference = 'SilentlyContinue' in deploy-dmauth.ps1) and 134 (check the extracted package before mirroring) into this session?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Fold both in (Gate 1, D2)."
+    },
+    {
+      "id": "E2",
+      "question": "D7's local tool manifest makes `dotnet ef` exit 1 until `dotnet tool restore` runs, which breaks eng/dev/setup.ps1 for a fresh clone and leaves README.md and ADR-012 wrong: take T4 (README, setup.ps1) and the ADR-012 edit in T3 into this session?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Include both (Gate 2, D1): T4 stays in the manifest and T3 keeps the ADR-012 edit; the draft is unchanged.",
+      "options": [
+        {
+          "summary": "Include both: T4 and the ADR-012 edit in T3",
+          "rationale": "The manifest this session adds is what breaks them; T4 runs in parallel and owns no shared file.",
+          "evidence": { "kind": "repo", "sources": ["eng/dev/setup.ps1", "README.md", "docs/architecture-decisions.md"] }
+        },
+        {
+          "summary": "Drop T4 and the ADR edit",
+          "rationale": "Smaller session, but setup.ps1 fails for a fresh clone and ADR-012 contradicts the runbook until a later session.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Reverse D7: install dotnet-ef 10.0.15 in CI with --tool-path, no repository manifest",
+          "rationale": "Nothing local changes, but it undoes a Gate 1 decision and leaves developers and CI on different tool versions.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "taskId": "T3",
+      "question": "Gate 3 D1 (T3 contradicts finding C1): the runbook's [FAIL] migrations row prescribes a new migration as the remedy, which the in-order apply of deploy-dmauth.ps1 never reaches past a failing migration; which remedy should the row give, amending T3 criterion 6?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Fix now with the reviewer's first option: the row says a migration that failed on deploy was rolled back and is in no production __EFMigrationsHistory, so it is corrected or replaced in a pull request, and a migration already applied in production is never edited (\"released\" read as applied in production). Raised by Gate 3's own offer, not a stop the session hit.",
+      "options": [
+        {
+          "summary": "Correct the failed migration itself in a pull request; never edit one applied in production",
+          "rationale": "The only route the committed in-order apply lets through; reads 'released' as applied in production.",
+          "evidence": { "kind": "repo", "sources": ["infra/scripts/deploy-dmauth.ps1", ".sir/sessions/20261215-2015-ci-cd-migrations/disciplines/database.md"] }
+        },
+        {
+          "summary": "Fix the cause outside the failing migration before re-running",
+          "rationale": "Keeps 'never edited' absolute, but leaves a failure in the migration's own SQL with no route through code.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Leave the text and carry the gap to the backlog",
+          "rationale": "Cheapest; the runbook keeps advice that fails in the case it most needs to cover.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E3",
+      "artifact": "manifest.json",
+      "before": "T3 criterion 6: the remedy is a new migration (database discipline: a released migration is never edited) or the by-hand route of section 11.",
+      "after": "T3 criterion 6: the remedy is to correct, or remove and replace, the failing migration in a pull request (rolled back, in no production history; a migration applied in production is never edited), or section 11's by-hand route; the row does not say a new migration alone gets past one that fails.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 3, "reviewRounds": 1 }
+}

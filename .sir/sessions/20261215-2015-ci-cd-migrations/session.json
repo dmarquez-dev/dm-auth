@@ -1,0 +1,49 @@
+{
+  "id": "20261215-2015-ci-cd-migrations",
+  "name": "ci-cd-migrations",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "brief": "Apply the EF Core migrations from the CI/CD workflow on every API deploy. Package the API pins dotnet-ef 10.0.15 in a new .config/dotnet-tools.json, restores it and generates the idempotent migrations script without secrets (Production environment, Key Vault off). The script travels in the api-package artifact and is staged as its own blob beside the API zip, and the Run Command passes its URL and SHA-256 to infra/scripts/deploy-dmauth.ps1. The deploy script downloads and verifies the script, checks the package content, stops the DMAuthApi pool, applies the script as LocalSystem through System.Data.SqlClient against .\\SQLEXPRESS (batches split on GO, one connection, SET XACT_ABORT ON, a 300-second budget), then mirrors the site and starts the pool. A failed migration rolls back and restarts the pool on the old code. The session also folds in two deploy-script hardening rows: $WarningPreference beside $ProgressPreference, and a package step that refuses an extract without DMAuth.Web.dll and web.config (API) or index.html (SPA). The runbook (sections 2, 11, 12, 13, 16), ADR-012 and the developer setup (README, eng/dev/setup.ps1) follow the new route.",
+  "integration": "pr",
+  "branchType": "feat",
+  "started": "2026-12-15T20:15:13Z",
+  "ended": "2026-12-16T16:33:38Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "abc3d115-4d0d-44c0-97dd-70040255f01a",
+      "sir": "1.0.62",
+      "started": "2026-12-15T20:15:13Z",
+      "ended": "2026-12-15T21:25:17Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "d5f40607-956c-41b5-abdd-37173e0913d4",
+      "sir": "1.0.62",
+      "started": "2026-12-15T22:08:41Z",
+      "ended": "2026-12-15T23:35:29Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "683a9d80-2470-4426-b526-b315d0a2566a",
+      "sir": "1.0.62",
+      "started": "2026-12-15T23:37:03Z",
+      "ended": "2026-12-16T00:11:16Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "f521d6eb-9d59-482c-82f2-2901a7f74b8d",
+      "sir": "1.0.62",
+      "started": "2026-12-16T00:26:47Z",
+      "ended": "2026-12-16T16:33:38Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 3, "reviewRounds": 1 },
+  "pushed": true
+}

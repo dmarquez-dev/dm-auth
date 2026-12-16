@@ -2,6 +2,9 @@
 # request) or a start by hand on main, packages and deploys the API and the SPA to IIS on
 # vm-shared through the managed Run Commands deploy-dmauth-api and deploy-dmauth-spa, which run
 # infra/scripts/deploy-dmauth.ps1 from the commit being deployed.
+# The API package job also generates the idempotent EF Core migrations script with the dotnet-ef
+# pinned in .config/dotnet-tools.json and carries it beside the API zip; the API deploy stages the
+# script as its own blob and the deploy script applies it on the VM before the new API code goes live.
 # The job test reports the check Build and Test, which the main ruleset requires before a pull
 # request merges; the package and deploy jobs run only on refs/heads/main and only after it passes.
 # The SPA build is refused unless VITE_API_BASE_URL has the origin https://<apiHostName> that
@@ -76,6 +79,20 @@ jobs:
       - name: Publish API
         run: dotnet publish src/DMAuth.Web/DMAuth.Web.csproj -c Release -o "$RUNNER_TEMP/api-publish"
 
+      - name: Restore the .NET local tools
+        run: dotnet tool restore
+
+      # Production with Key Vault off makes the host read only appsettings.json, appsettings.Production.json and
+      # the environment: no secret, user secret, Key Vault or database connection is needed to write the script.
+      - name: Generate the migrations script
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          KeyVault__Enabled: 'false'
+        run: |
+          dotnet ef migrations script --idempotent --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web \
+            --configuration Release --no-build --output "$RUNNER_TEMP/dmauth-migrations.sql"
+          test -s "$RUNNER_TEMP/dmauth-migrations.sql"
+
       - name: Zip the publish output with its files at the archive root
         run: |
           publish_dir="$RUNNER_TEMP/api-publish"
@@ -87,7 +104,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-package
-          path: ${{ runner.temp }}/api.zip
+          path: |
+            ${{ runner.temp }}/api.zip
+            ${{ runner.temp }}/dmauth-migrations.sql
           if-no-files-found: error
           retention-days: 1
 
@@ -127,19 +146,28 @@ jobs:
         id: upload
         env:
           PACKAGE_PATH: ${{ runner.temp }}/package/api.zip
+          MIGRATIONS_PATH: ${{ runner.temp }}/package/dmauth-migrations.sql
         run: |
           blob_name="api/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
           package_sha256="$(sha256sum "$PACKAGE_PATH" | cut -d ' ' -f 1)"
           az storage blob upload --auth-mode login --account-name stdmauthdeploy --container-name deploy-packages \
             --name "$blob_name" --file "$PACKAGE_PATH" --only-show-errors --output none
+          migrations_blob_name="api/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.sql"
+          migrations_sha256="$(sha256sum "$MIGRATIONS_PATH" | cut -d ' ' -f 1)"
+          az storage blob upload --auth-mode login --account-name stdmauthdeploy --container-name deploy-packages \
+            --name "$migrations_blob_name" --file "$MIGRATIONS_PATH" --only-show-errors --output none
           echo "package-url=https://stdmauthdeploy.blob.core.windows.net/deploy-packages/${blob_name}" >> "$GITHUB_OUTPUT"
           echo "package-sha256=${package_sha256}" >> "$GITHUB_OUTPUT"
+          echo "migrations-url=https://stdmauthdeploy.blob.core.windows.net/deploy-packages/${migrations_blob_name}" >> "$GITHUB_OUTPUT"
+          echo "migrations-sha256=${migrations_sha256}" >> "$GITHUB_OUTPUT"
 
       - name: Run the deploy script on vm-shared
         id: run-command
         env:
           PACKAGE_URL: ${{ steps.upload.outputs.package-url }}
           PACKAGE_SHA256: ${{ steps.upload.outputs.package-sha256 }}
+          MIGRATIONS_URL: ${{ steps.upload.outputs.migrations-url }}
+          MIGRATIONS_SHA256: ${{ steps.upload.outputs.migrations-sha256 }}
         run: |
           location="$(az vm show --resource-group rg-shared --name vm-shared --query location --output tsv)"
           if [ -z "$location" ]; then
@@ -150,6 +178,7 @@ jobs:
             --location "$location" \
             --script @infra/scripts/deploy-dmauth.ps1 \
             --parameters Target=Api "PackageUrl=$PACKAGE_URL" "PackageSha256=$PACKAGE_SHA256" \
+              "MigrationsUrl=$MIGRATIONS_URL" "MigrationsSha256=$MIGRATIONS_SHA256" \
             --async-execution false \
             --timeout-in-seconds 900 \
             --only-show-errors --output none
