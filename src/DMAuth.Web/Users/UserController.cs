@@ -1,4 +1,5 @@
 using DMAuth.Application.Features.Users.ChangePassword;
+using DMAuth.Application.Features.Users.DeleteAccount;
 using DMAuth.Application.Features.Users.GetProfile;
 using DMAuth.Application.Features.Users.Login;
 using DMAuth.Application.Features.Users.Register;
@@ -192,5 +193,42 @@ public sealed class UserController(
 		return result.IsSuccess
 			? NoContent()
 			: MapError(result);
+	}
+
+	/// <summary>
+	///		Permanently deletes the authenticated user's account and every client it owns, then
+	///		ends the session.
+	/// </summary>
+	/// <param name="request">
+	///		The current password confirming the deletion.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	[Authorize]
+	[HttpPost("me/delete")]
+	[ProducesResponseType(StatusCodes.Status204NoContent)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+	[ProducesResponseType(StatusCodes.Status404NotFound)]
+	public async Task<IActionResult> DeleteAccountAsync(
+		[FromBody] DeleteUserAccountRequest request,
+		CancellationToken cancellationToken)
+	{
+		var command = new DeleteUserAccountCommand(
+			currentUserService.UserId,
+			request.CurrentPassword);
+
+		var result = await Mediator.Send(command, cancellationToken);
+
+		if (!result.IsSuccess)
+		{
+			return MapError(result);
+		}
+
+		await HttpContext.SignOutAsync(
+			CookieAuthenticationDefaults.AuthenticationScheme);
+
+		return NoContent();
 	}
 }
