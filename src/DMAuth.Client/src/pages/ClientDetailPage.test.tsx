@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { ClientDetailPage } from './ClientDetailPage'
@@ -15,6 +15,8 @@ vi.mock('../api/clientApi', () => ({
     createClient: vi.fn(),
     updateClient: vi.fn(),
     deleteClient: vi.fn(),
+    deactivateClient: vi.fn(),
+    reactivateClient: vi.fn(),
   },
 }))
 
@@ -164,32 +166,32 @@ describe('ClientDetailPage — update', () => {
 describe('ClientDetailPage — delete', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('shows the delete confirmation modal when the Delete client button is clicked', async () => {
+  it('shows the delete confirmation modal when the Delete permanently button is clicked', async () => {
     const user = userEvent.setup()
-    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient() } as never)
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
     setup()
     await screen.findByRole('heading', { name: 'My App' })
-    await user.click(screen.getByRole('button', { name: /delete client/i }))
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
     expect(screen.getByText(/will be permanently deleted/i)).toBeVisible()
   })
 
   it('closes the modal when Cancel is clicked in the confirmation dialog', async () => {
     const user = userEvent.setup()
-    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient() } as never)
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
     setup()
     await screen.findByRole('heading', { name: 'My App' })
-    await user.click(screen.getByRole('button', { name: /delete client/i }))
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
     await user.click(screen.getByRole('button', { name: /^cancel$/i }))
     expect(screen.queryByText(/will be permanently deleted/i)).not.toBeInTheDocument()
   })
 
   it('calls deleteClient and navigates to /clients after confirming delete', async () => {
     const user = userEvent.setup()
-    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient() } as never)
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
     vi.mocked(clientApi.deleteClient).mockResolvedValueOnce({ data: undefined } as never)
     setup()
     await screen.findByRole('heading', { name: 'My App' })
-    await user.click(screen.getByRole('button', { name: /delete client/i }))
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
     await user.click(screen.getByRole('button', { name: /^delete$/i }))
     expect(await screen.findByText('Clients page')).toBeVisible()
     expect(clientApi.deleteClient).toHaveBeenCalledWith('c1')
@@ -197,13 +199,125 @@ describe('ClientDetailPage — delete', () => {
 
   it('shows "Deleting…" while the delete mutation is in flight', async () => {
     const user = userEvent.setup()
-    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient() } as never)
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
     vi.mocked(clientApi.deleteClient).mockReturnValue(new Promise(() => {}) as never)
     setup()
     await screen.findByRole('heading', { name: 'My App' })
-    await user.click(screen.getByRole('button', { name: /delete client/i }))
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
     await user.click(screen.getByRole('button', { name: /^delete$/i }))
     expect(await screen.findByRole('button', { name: /deleting/i })).toBeInTheDocument()
+  })
+
+  it('titles the delete confirmation Delete client permanently? and warns that consents and tokens are deleted for good', async () => {
+    const user = userEvent.setup()
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    setup()
+    await screen.findByRole('heading', { name: 'My App' })
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete client permanently?' })
+    expect(within(dialog).getByRole('heading', { name: 'Delete client permanently?' })).toBeVisible()
+    expect(dialog).toHaveAccessibleDescription(
+      /permanently deleted together with its consents, authorization codes and refresh tokens\. This cannot be undone\./
+    )
+  })
+
+  it('keeps the dialog open with the API message in an alert and the confirm button enabled when the delete fails', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Conflict'), {
+      isAxiosError: true,
+      response: { status: 409, data: { message: 'Deactivate the client before deleting it.' } },
+    })
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    vi.mocked(clientApi.deleteClient).mockRejectedValueOnce(error)
+    setup()
+    await screen.findByRole('heading', { name: 'My App' })
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete client permanently?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Deactivate the client before deleting it.')
+    expect(within(dialog).getByRole('heading', { name: 'Delete client permanently?' })).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled()
+    expect(clientApi.deleteClient).toHaveBeenCalledWith('c1')
+  })
+
+  it('shows "Failed to delete client." in the dialog when the delete error carries no message', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Server Error'), {
+      isAxiosError: true,
+      response: { status: 500, data: {} },
+    })
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    vi.mocked(clientApi.deleteClient).mockRejectedValueOnce(error)
+    setup()
+    await screen.findByRole('heading', { name: 'My App' })
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete client permanently?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Failed to delete client\.$/)
+  })
+})
+
+describe('ClientDetailPage — deactivate and reactivate', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('offers Deactivate client and no Delete permanently button for an active client', async () => {
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: true }) } as never)
+    setup()
+    expect(await screen.findByRole('button', { name: 'Deactivate client' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Delete permanently' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reactivate client' })).not.toBeInTheDocument()
+  })
+
+  it('offers Reactivate client and Delete permanently and no Deactivate client button for an inactive client', async () => {
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    setup()
+    expect(await screen.findByRole('button', { name: 'Reactivate client' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Delete permanently' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Deactivate client' })).not.toBeInTheDocument()
+  })
+
+  it('calls deactivateClient with the client id when Deactivate client is clicked', async () => {
+    const user = userEvent.setup()
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: true }) } as never)
+    vi.mocked(clientApi.deactivateClient).mockResolvedValueOnce({ data: undefined } as never)
+    setup()
+    await user.click(await screen.findByRole('button', { name: 'Deactivate client' }))
+    expect(clientApi.deactivateClient).toHaveBeenCalledWith('c1')
+  })
+
+  it('calls reactivateClient with the client id when Reactivate client is clicked', async () => {
+    const user = userEvent.setup()
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    vi.mocked(clientApi.reactivateClient).mockResolvedValueOnce({ data: undefined } as never)
+    setup()
+    await user.click(await screen.findByRole('button', { name: 'Reactivate client' }))
+    expect(clientApi.reactivateClient).toHaveBeenCalledWith('c1')
+  })
+
+  it('shows the API message in an alert when deactivating the client fails', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Conflict'), {
+      isAxiosError: true,
+      response: { status: 409, data: { message: 'Client is already inactive.' } },
+    })
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: true }) } as never)
+    vi.mocked(clientApi.deactivateClient).mockRejectedValueOnce(error)
+    setup()
+    await user.click(await screen.findByRole('button', { name: 'Deactivate client' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Client is already inactive.')
+  })
+
+  it('shows the API message in an alert when reactivating the client fails', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Conflict'), {
+      isAxiosError: true,
+      response: { status: 409, data: { message: 'Client is already active.' } },
+    })
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ isActive: false }) } as never)
+    vi.mocked(clientApi.reactivateClient).mockRejectedValueOnce(error)
+    setup()
+    await user.click(await screen.findByRole('button', { name: 'Reactivate client' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Client is already active.')
   })
 })
 

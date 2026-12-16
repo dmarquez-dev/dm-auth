@@ -22,4 +22,10 @@ export const clientApi = {
 
   deleteClient: (id: string) =>
     apiClient.delete<void>(`/api/clients/${id}`),
+
+  deactivateClient: (id: string) =>
+    apiClient.post<void>(`/api/clients/${id}/deactivate`),
+
+  reactivateClient: (id: string) =>
+    apiClient.post<void>(`/api/clients/${id}/reactivate`),
 }

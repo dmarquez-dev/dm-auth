@@ -1,13 +1,22 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { isAxiosError } from 'axios'
+
 import { clientApi } from '../api/clientApi'
 
 const AVAILABLE_SCOPES = ['openid', 'profile', 'email', 'offline_access']
+
+function apiErrorMessage(error: Error, fallback: string): string {
+  return isAxiosError<{ message?: string }>(error)
+    ? (error.response?.data?.message ?? fallback)
+    : fallback
+}
 
 const schema = z.object({
   clientName: z.string().min(1, 'Name is required').max(200, 'Name must be 200 characters or fewer'),
@@ -24,32 +33,72 @@ function DeleteConfirmModal({
   onConfirm,
   onCancel,
   isPending,
+  errorMessage,
 }: {
   clientName: string
   onConfirm: () => void
   onCancel: () => void
   isPending: boolean
+  errorMessage: string | null
 }) {
+  const headingId = useId()
+  const descriptionId = useId()
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+
+  // Escape closes the dialog; Tab and Shift+Tab cycle between its two buttons so
+  // keyboard focus stays inside it while it is open.
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && !isPending) {
+      event.preventDefault()
+      onCancel()
+    } else if (event.key === 'Tab') {
+      const target = event.shiftKey ? cancelRef.current : confirmRef.current
+      const edge = event.shiftKey ? confirmRef.current : cancelRef.current
+      if (document.activeElement === edge && target !== null && !target.disabled) {
+        event.preventDefault()
+        target.focus()
+      }
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
-        <h2 className="mb-2 text-lg font-semibold text-gray-900">Delete client?</h2>
-        <p className="mb-5 text-sm text-gray-500">
-          <span className="font-medium text-gray-800">{clientName}</span> will be permanently deleted.
-          Any applications using this client will stop working.
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={descriptionId}
+        onKeyDown={handleKeyDown}
+        className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl"
+      >
+        <h2 id={headingId} className="mb-2 text-lg font-semibold text-gray-900">Delete client permanently?</h2>
+        <p id={descriptionId} className="mb-5 text-sm text-gray-500">
+          <span className="font-medium text-gray-800">{clientName}</span> will be permanently deleted
+          together with its consents, authorization codes and refresh tokens. This cannot be undone.
         </p>
+        {errorMessage !== null ? (
+          <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            {errorMessage}
+          </p>
+        ) : null}
         <div className="flex gap-3">
           <button
+            ref={confirmRef}
+            type="button"
             onClick={onConfirm}
             disabled={isPending}
-            className="flex-1 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60 transition-colors"
+            className="flex-1 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-60 transition-colors"
           >
             {isPending ? 'Deleting…' : 'Delete'}
           </button>
           <button
+            ref={cancelRef}
+            type="button"
             onClick={onCancel}
             disabled={isPending}
-            className="flex-1 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+            autoFocus
+            className="flex-1 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors"
           >
             Cancel
           </button>
@@ -64,6 +113,8 @@ export function ClientDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const dangerZoneHeadingRef = useRef<HTMLHeadingElement>(null)
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null)
 
   const { data: client, isLoading, isError } = useQuery({
     queryKey: ['clients', id],
@@ -118,9 +169,42 @@ export function ClientDetailPage() {
     mutationFn: () => clientApi.deleteClient(id!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] })
+      queryClient.invalidateQueries({ queryKey: ['clients', id] })
       navigate('/clients')
     },
   })
+
+  const deactivate = useMutation({
+    mutationFn: () => clientApi.deactivateClient(id!),
+    onSuccess: () => {
+      dangerZoneHeadingRef.current?.focus()
+      queryClient.invalidateQueries({ queryKey: ['clients'] })
+      queryClient.invalidateQueries({ queryKey: ['clients', id] })
+    },
+  })
+
+  const reactivate = useMutation({
+    mutationFn: () => clientApi.reactivateClient(id!),
+    onSuccess: () => {
+      dangerZoneHeadingRef.current?.focus()
+      queryClient.invalidateQueries({ queryKey: ['clients'] })
+      queryClient.invalidateQueries({ queryKey: ['clients', id] })
+    },
+  })
+
+  const isChangingStatus = deactivate.isPending || reactivate.isPending
+
+  const statusErrorMessage = deactivate.isError
+    ? apiErrorMessage(deactivate.error, 'Failed to deactivate client.')
+    : reactivate.isError
+      ? apiErrorMessage(reactivate.error, 'Failed to reactivate client.')
+      : null
+
+  const closeDeleteModal = () => {
+    remove_.reset()
+    setShowDeleteModal(false)
+    deleteTriggerRef.current?.focus()
+  }
 
   const toggleScope = (scope: string) => {
     const next = selectedScopes.includes(scope)
@@ -153,8 +237,9 @@ export function ClientDetailPage() {
         <DeleteConfirmModal
           clientName={client.clientName}
           onConfirm={() => remove_.mutate()}
-          onCancel={() => setShowDeleteModal(false)}
+          onCancel={closeDeleteModal}
           isPending={remove_.isPending}
+          errorMessage={remove_.isError ? apiErrorMessage(remove_.error, 'Failed to delete client.') : null}
         />
       )}
 
@@ -303,17 +388,66 @@ export function ClientDetailPage() {
 
         {/* Danger zone */}
         <div className="mt-8 rounded-xl border border-red-200 bg-white p-6">
-          <h2 className="mb-1 text-sm font-semibold text-red-700">Danger zone</h2>
-          <p className="mb-4 text-sm text-gray-500">
-            Deleting this client is permanent and cannot be undone.
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowDeleteModal(true)}
-            className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 transition-colors"
+          <h2
+            ref={dangerZoneHeadingRef}
+            tabIndex={-1}
+            className="mb-1 text-sm font-semibold text-red-700 focus:outline-none"
           >
-            Delete client
-          </button>
+            Danger zone
+          </h2>
+          {client.isActive ? (
+            <>
+              <p className="mb-4 text-sm text-gray-500">
+                A deactivated client can be reactivated later. Only an inactive client can be deleted
+                permanently.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  reactivate.reset()
+                  deactivate.mutate()
+                }}
+                disabled={isChangingStatus}
+                className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-60 transition-colors"
+              >
+                {deactivate.isPending ? 'Deactivating…' : 'Deactivate client'}
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mb-4 text-sm text-gray-500">
+                Reactivate this client to use it again, or delete it permanently together with its
+                consents and tokens. Deleting cannot be undone.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    deactivate.reset()
+                    reactivate.mutate()
+                  }}
+                  disabled={isChangingStatus}
+                  className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60 transition-colors"
+                >
+                  {reactivate.isPending ? 'Reactivating…' : 'Reactivate client'}
+                </button>
+                <button
+                  ref={deleteTriggerRef}
+                  type="button"
+                  onClick={() => setShowDeleteModal(true)}
+                  disabled={isChangingStatus}
+                  className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-60 transition-colors"
+                >
+                  Delete permanently
+                </button>
+              </div>
+            </>
+          )}
+          {statusErrorMessage !== null ? (
+            <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              {statusErrorMessage}
+            </p>
+          ) : null}
         </div>
       </div>
     </>

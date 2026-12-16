@@ -45,4 +45,16 @@ describe('clientApi', () => {
     await clientApi.deleteClient('abc-123')
     expect(apiClient.delete).toHaveBeenCalledWith('/api/clients/abc-123')
   })
+
+  it('deactivateClient(id) POSTs to /api/clients/:id/deactivate', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
+    await clientApi.deactivateClient('abc-123')
+    expect(apiClient.post).toHaveBeenCalledWith('/api/clients/abc-123/deactivate')
+  })
+
+  it('reactivateClient(id) POSTs to /api/clients/:id/reactivate', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
+    await clientApi.reactivateClient('abc-123')
+    expect(apiClient.post).toHaveBeenCalledWith('/api/clients/abc-123/reactivate')
+  })
 })
