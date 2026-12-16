@@ -37,4 +37,8 @@ public class Repository<T>(
 	/// <inheritdoc />
 	public void Update(T entity) =>
 		DbContext.Set<T>().Update(entity);
+
+	/// <inheritdoc />
+	public void Remove(T entity) =>
+		DbContext.Set<T>().Remove(entity);
 }

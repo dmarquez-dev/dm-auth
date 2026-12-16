@@ -65,4 +65,18 @@ public sealed class RaceGateRefreshTokenRepository(
 	/// <inheritdoc />
 	public void Update(RefreshToken entity) =>
 		inner.Update(entity);
+
+	/// <inheritdoc />
+	/// <remarks>
+	///		Delegates without holding at the race gate.
+	/// </remarks>
+	public Task RevokeByUserAndClientAsync(
+		Guid userId,
+		Guid clientId,
+		CancellationToken cancellationToken) =>
+		inner.RevokeByUserAndClientAsync(userId, clientId, cancellationToken);
+
+	/// <inheritdoc />
+	public void Remove(RefreshToken entity) =>
+		inner.Remove(entity);
 }

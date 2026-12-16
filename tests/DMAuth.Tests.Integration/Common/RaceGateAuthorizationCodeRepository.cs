@@ -58,4 +58,19 @@ public sealed class RaceGateAuthorizationCodeRepository(
 	/// <inheritdoc />
 	public void Update(AuthorizationCode entity) =>
 		inner.Update(entity);
+
+	/// <inheritdoc />
+	/// <remarks>
+	///		Delegates without holding at the race gate: staging reads nothing, so there is no
+	///		read for a racing request to be held after.
+	/// </remarks>
+	public Task RevokeUnusedByUserAndClientAsync(
+		Guid userId,
+		Guid clientId,
+		CancellationToken cancellationToken) =>
+		inner.RevokeUnusedByUserAndClientAsync(userId, clientId, cancellationToken);
+
+	/// <inheritdoc />
+	public void Remove(AuthorizationCode entity) =>
+		inner.Remove(entity);
 }

@@ -126,6 +126,129 @@ public class AuthorizationCodeRepositoryTests
 	}
 
 	/// <summary>
+	///		Verifies on SQLite that a staged revocation for one user and one client revokes that
+	///		user's unused code for that client, and neither that user's used code for that client,
+	///		nor that user's code for another client, nor another user's code for that client.
+	/// </summary>
+	[Fact]
+	public async Task RevokeUnusedByUserAndClientAsync_OnSqlite_RevokesOnlyThatUsersUnusedCodesForThatClient()
+	{
+		// Arrange
+		await using var database = await PersistenceTestDatabase.CreateSqliteAsync(CancellationToken.None);
+		var (userA, clientX) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var (userB, clientY) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var unusedCodeAX = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientX.Id,
+			CancellationToken.None);
+		var unusedCodeAY = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientY.Id,
+			CancellationToken.None);
+		var unusedCodeBX = await database.SeedAuthorizationCodeAsync(
+			userB.Id,
+			clientX.Id,
+			CancellationToken.None);
+		var usedCodeAX = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientX.Id,
+			CancellationToken.None);
+		await MarkUsedAsync(
+			database,
+			usedCodeAX.Id,
+			CancellationToken.None);
+
+		await using var revokingContext = database.CreateContext();
+		await new AuthorizationCodeRepository(revokingContext)
+			.RevokeUnusedByUserAndClientAsync(
+				userA.Id,
+				clientX.Id,
+				CancellationToken.None);
+
+		// Act
+		await ((IUnitOfWork)revokingContext).SaveChangesAsync(CancellationToken.None);
+
+		// Assert
+		var codesOfA = await database.ReadCodesOfUserAsync(userA.Id, CancellationToken.None);
+		var codesOfB = await database.ReadCodesOfUserAsync(userB.Id, CancellationToken.None);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeAX.Id
+			&& authCode.RevokedAt != null);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeAY.Id
+			&& authCode.RevokedAt == null);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == usedCodeAX.Id
+			&& authCode.UsedAt != null
+			&& authCode.RevokedAt == null);
+		codesOfB.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeBX.Id
+			&& authCode.RevokedAt == null);
+	}
+
+	/// <summary>
+	///		Verifies on the in-memory provider that a staged revocation for one user and one
+	///		client revokes that user's unused code for that client, and neither that user's used
+	///		code for that client, nor that user's code for another client, nor another user's
+	///		code for that client.
+	/// </summary>
+	[Fact]
+	public async Task RevokeUnusedByUserAndClientAsync_OnInMemory_RevokesOnlyThatUsersUnusedCodesForThatClient()
+	{
+		// Arrange
+		await using var database = PersistenceTestDatabase.CreateInMemory();
+		var (userA, clientX) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var (userB, clientY) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var unusedCodeAX = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientX.Id,
+			CancellationToken.None);
+		var unusedCodeAY = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientY.Id,
+			CancellationToken.None);
+		var unusedCodeBX = await database.SeedAuthorizationCodeAsync(
+			userB.Id,
+			clientX.Id,
+			CancellationToken.None);
+		var usedCodeAX = await database.SeedAuthorizationCodeAsync(
+			userA.Id,
+			clientX.Id,
+			CancellationToken.None);
+		await MarkUsedAsync(
+			database,
+			usedCodeAX.Id,
+			CancellationToken.None);
+
+		await using var revokingContext = database.CreateContext();
+		await new AuthorizationCodeRepository(revokingContext)
+			.RevokeUnusedByUserAndClientAsync(
+				userA.Id,
+				clientX.Id,
+				CancellationToken.None);
+
+		// Act
+		await ((IUnitOfWork)revokingContext).SaveChangesAsync(CancellationToken.None);
+
+		// Assert
+		var codesOfA = await database.ReadCodesOfUserAsync(userA.Id, CancellationToken.None);
+		var codesOfB = await database.ReadCodesOfUserAsync(userB.Id, CancellationToken.None);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeAX.Id
+			&& authCode.RevokedAt != null);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeAY.Id
+			&& authCode.RevokedAt == null);
+		codesOfA.Should().ContainSingle(authCode =>
+			authCode.Id == usedCodeAX.Id
+			&& authCode.UsedAt != null
+			&& authCode.RevokedAt == null);
+		codesOfB.Should().ContainSingle(authCode =>
+			authCode.Id == unusedCodeBX.Id
+			&& authCode.RevokedAt == null);
+	}
+
+	/// <summary>
 	///		Seeds two unused codes for one user, stages their revocation, saves through the unit
 	///		of work, and asserts both are revoked and still unused.
 	/// </summary>

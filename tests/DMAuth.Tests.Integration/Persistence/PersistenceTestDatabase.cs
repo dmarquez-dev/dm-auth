@@ -1,5 +1,6 @@
 using DMAuth.Domain.Entities.AuthorizationCode;
 using DMAuth.Domain.Entities.Client;
+using DMAuth.Domain.Entities.Consent;
 using DMAuth.Domain.Entities.RefreshToken;
 using DMAuth.Domain.Entities.User;
 using DMAuth.Domain.Enums;
@@ -7,6 +8,7 @@ using DMAuth.Domain.ValueObjects;
 using DMAuth.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace DMAuth.Tests.Integration.Persistence;
 
@@ -58,14 +60,24 @@ public sealed class PersistenceTestDatabase
 		new(null);
 
 	/// <summary>
-	///		Creates a new context over this database, sharing no tracked state with any other.
+	///		Creates a new context over this database, sharing no tracked state with any other,
+	///		with the given interceptors added to its options in the order given; with none, it is
+	///		exactly the base context.
 	/// </summary>
+	/// <param name="interceptors">
+	///		The interceptors to add to the context's options, in order.
+	/// </param>
 	/// <returns>
 	///		The context; the caller disposes it.
 	/// </returns>
-	public DmAuthDbContext CreateContext()
+	public DmAuthDbContext CreateContext(params IInterceptor[] interceptors)
 	{
 		var optionsBuilder = new DbContextOptionsBuilder<DmAuthDbContext>();
+
+		if (interceptors.Length > 0)
+		{
+			optionsBuilder.AddInterceptors(interceptors);
+		}
 
 		if (_connection is null)
 		{
@@ -193,6 +205,43 @@ public sealed class PersistenceTestDatabase
 		await context.SaveChangesAsync(cancellationToken);
 
 		return authorizationCode;
+	}
+
+	/// <summary>
+	///		Saves a new consent of the user to the client, through a fresh context. The user and
+	///		the client must already exist.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user granting the consent.
+	/// </param>
+	/// <param name="clientId">
+	///		The entity identifier of the client receiving the consent.
+	/// </param>
+	/// <param name="grantedScopes">
+	///		The space-delimited scopes granted.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The saved consent.
+	/// </returns>
+	public async Task<Consent> SeedConsentAsync(
+		Guid userId,
+		Guid clientId,
+		string grantedScopes,
+		CancellationToken cancellationToken)
+	{
+		var consent = new Consent(
+			userId,
+			clientId,
+			grantedScopes);
+
+		await using var context = CreateContext();
+		context.Consents.Add(consent);
+		await context.SaveChangesAsync(cancellationToken);
+
+		return consent;
 	}
 
 	/// <summary>

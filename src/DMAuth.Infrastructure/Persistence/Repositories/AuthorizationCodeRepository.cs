@@ -53,4 +53,38 @@ public sealed class AuthorizationCodeRepository(
 
 		return Task.CompletedTask;
 	}
+
+	/// <inheritdoc />
+	public Task RevokeUnusedByUserAndClientAsync(
+		Guid userId,
+		Guid clientId,
+		CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+
+		Expression<Func<AuthorizationCode, bool>> unusedCodesOfUserForClient = authCode =>
+			authCode.UserId == userId
+			&& authCode.ClientId == clientId
+			&& authCode.UsedAt == null
+			&& authCode.RevokedAt == null;
+
+		DbContext.StageAuthorizationCodeRevocation(
+			unusedCodesOfUserForClient,
+			async saveCancellationToken =>
+			{
+				DateTimeOffset? revokedAt = DateTimeOffset.UtcNow;
+
+				await DbContext.AuthorizationCodes
+					.Where(unusedCodesOfUserForClient)
+					.ExecuteUpdateAsync(
+						setters =>
+							setters.SetProperty(
+								authCode =>
+									authCode.RevokedAt,
+								revokedAt),
+						saveCancellationToken);
+			});
+
+		return Task.CompletedTask;
+	}
 }

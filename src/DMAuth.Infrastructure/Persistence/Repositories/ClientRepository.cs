@@ -39,4 +39,21 @@ public sealed class ClientRepository(
 				client =>
 					client.ClientId == clientId,
 				cancellationToken);
+
+	/// <inheritdoc />
+	public async Task<List<Client>> FindByIdsAsync(
+		IReadOnlyCollection<Guid> ids,
+		CancellationToken cancellationToken)
+	{
+		if (ids.Count == 0)
+		{
+			return [];
+		}
+
+		return await DbContext.Clients
+			.AsNoTracking()
+			.Where(client =>
+				ids.Contains(client.Id))
+			.ToListAsync(cancellationToken);
+	}
 }
