@@ -6,6 +6,7 @@ using DMAuth.Application.Common.Results;
 using DMAuth.Application.Features.Auth.ExchangeToken;
 using DMAuth.Domain.Entities.AuthorizationCode;
 using DMAuth.Domain.Entities.Client;
+using DMAuth.Domain.Entities.Consent;
 using DMAuth.Domain.Entities.RefreshToken;
 using DMAuth.Domain.Entities.User;
 using DMAuth.Domain.Enums;
@@ -24,6 +25,7 @@ public class ExchangeTokenHandlerTests
 	private readonly IAuthorizationCodeRepository _authCodeRepository = Substitute.For<IAuthorizationCodeRepository>();
 	private readonly IRefreshTokenRepository _refreshTokenRepository = Substitute.For<IRefreshTokenRepository>();
 	private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
+	private readonly IConsentRepository _consentRepository = Substitute.For<IConsentRepository>();
 	private readonly ITokenService _tokenService = Substitute.For<ITokenService>();
 	private readonly IPasswordHasher _passwordHasher = Substitute.For<IPasswordHasher>();
 	private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
@@ -41,6 +43,13 @@ public class ExchangeTokenHandlerTests
 		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
 			.Returns(CreateUser());
 
+		_consentRepository.FindByUserAndClientAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(callInfo =>
+				new Consent(
+					callInfo.ArgAt<Guid>(0),
+					callInfo.ArgAt<Guid>(1),
+					CoveringConsentScopes));
+
 		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
 			.Returns(true);
 
@@ -49,6 +58,7 @@ public class ExchangeTokenHandlerTests
 			_authCodeRepository,
 			_refreshTokenRepository,
 			_userRepository,
+			_consentRepository,
 			_tokenService,
 			_passwordHasher,
 			_unitOfWork);
@@ -740,6 +750,69 @@ public class ExchangeTokenHandlerTests
 	}
 
 	[Fact]
+	public async Task Handle_WhenUserHoldsNoConsentForClient_ReturnsInvalidWithoutMarkingUsedOrSaving()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode(scopes: "openid offline_access");
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		_consentRepository.FindByUserAndClientAsync(authCode.UserId, _activeClient.Id, Arg.Any<CancellationToken>())
+			.Returns((Consent?)null);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(ConsentNoLongerCoversCodeError);
+		authCode.UsedAt.Should().BeNull();
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenConsentLacksOneOfCodeScopes_ReturnsInvalidWithoutMarkingUsedOrSaving()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var authCode = CreateAuthCode(scopes: "openid offline_access");
+
+		_authCodeRepository.FindByCodeHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(authCode);
+
+		_consentRepository.FindByUserAndClientAsync(authCode.UserId, _activeClient.Id, Arg.Any<CancellationToken>())
+			.Returns(new Consent(
+				authCode.UserId,
+				_activeClient.Id,
+				"OpenID profile"));
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(ConsentNoLongerCoversCodeError);
+		authCode.UsedAt.Should().BeNull();
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
 	public async Task Handle_WhenOpenIdScopeGrantedInDifferentCase_GeneratesIdToken()
 	{
 		// Arrange
@@ -939,6 +1012,8 @@ public class ExchangeTokenHandlerTests
 	private const string PlainCode = "test_plain_code";
 	private const string UserNotAvailableError = "The user this authorization code was issued to is not available.";
 	private const string IssuedBeforePasswordChangeError = "Authorization code was issued before the user's password changed.";
+	private const string ConsentNoLongerCoversCodeError = "The user's consent for this client no longer covers this authorization code.";
+	private const string CoveringConsentScopes = "openid profile email offline_access";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 	private static readonly string CodeVerifier = new('v', 43);

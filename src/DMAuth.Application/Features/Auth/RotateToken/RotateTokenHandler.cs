@@ -22,11 +22,15 @@ namespace DMAuth.Application.Features.Auth.RotateToken;
 ///		revokes its whole family and answers that the token has already been used.
 ///		A refresh token created before the user's last password change is answered as invalid
 ///		without revoking its family, rotating it or saving anything.
+///		A refresh token whose scopes the user's consent for the client no longer covers, because
+///		the consent was revoked or narrowed after the token was issued, is answered as invalid
+///		without revoking its family, rotating it or saving anything.
 /// </summary>
 public sealed class RotateTokenHandler(
 	IClientRepository clientRepository,
 	IRefreshTokenRepository refreshTokenRepository,
 	IUserRepository userRepository,
+	IConsentRepository consentRepository,
 	ITokenService tokenService,
 	IPasswordHasher passwordHasher,
 	IUnitOfWork unitOfWork)
@@ -104,6 +108,16 @@ public sealed class RotateTokenHandler(
 				"Refresh token was issued before the user's password changed.");
 		}
 
+		if (!await IsCoveredByConsentAsync(
+			token.UserId,
+			client.Id,
+			token.Scopes,
+			cancellationToken))
+		{
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"The user's consent for this client no longer covers this refresh token.");
+		}
+
 		var (plainToken, newTokenHash) = tokenService.GenerateRefreshToken();
 
 		token.Rotate(newTokenHash);
@@ -165,6 +179,52 @@ public sealed class RotateTokenHandler(
 
 		return TypedResult<ExchangeTokenResponse>.Invalid(
 			"Refresh token has already been used.");
+	}
+
+	/// <summary>
+	///		Returns whether the user still holds a consent for the client that grants every one of
+	///		the given scopes; false when the user holds no consent for the client.
+	///		Scopes are compared with <see cref="Scope.Comparer"/>, as consent is granted.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user the refresh token was issued to.
+	/// </param>
+	/// <param name="clientId">
+	///		The internal identifier of the client the refresh token was issued to.
+	/// </param>
+	/// <param name="scopes">
+	///		The space-delimited scopes of the refresh token.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		True when the user's consent for the client covers every scope; otherwise false.
+	/// </returns>
+	private async Task<bool> IsCoveredByConsentAsync(
+		Guid userId,
+		Guid clientId,
+		string scopes,
+		CancellationToken cancellationToken)
+	{
+		var consent = await consentRepository.FindByUserAndClientAsync(
+			userId,
+			clientId,
+			cancellationToken);
+
+		if (consent is null)
+		{
+			return false;
+		}
+
+		var grantedScopes = consent.GrantedScopes
+			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+			.ToHashSet(Scope.Comparer);
+
+		return scopes
+			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+			.All(scope =>
+				grantedScopes.Contains(scope));
 	}
 
 	private bool IsClientAuthenticated(

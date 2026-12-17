@@ -3,9 +3,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DMAuth.Application.Features.Clients.Register;
+using DMAuth.Infrastructure.Persistence;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 
@@ -195,6 +198,49 @@ public class ExchangeTokenTests(IntegrationTestFactory factory)
 		var response = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
 
 		response.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task ExchangeToken_WhenConsentDeletedAfterCodeIssued_Returns400InvalidGrant()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"etnoconsent-{suffix}@example.com",
+			$"etnoconsent-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, _) = await RegisterClientAsync(httpClient);
+		var code = await GrantConsentAndGetCodeAsync(httpClient, oauthClientId, ["openid"]);
+
+		using (var deleteScope = factory.Services.CreateScope())
+		{
+			var dbContext = deleteScope.ServiceProvider.GetRequiredService<DmAuthDbContext>();
+			var registeredClient = await dbContext.Clients
+				.SingleAsync(
+					client =>
+						client.ClientId == oauthClientId,
+					TestCancellationToken);
+			var consents = await dbContext.Consents
+				.Where(consent =>
+					consent.ClientId == registeredClient.Id)
+				.ToListAsync(TestCancellationToken);
+			consents.Should().ContainSingle();
+			dbContext.Consents.RemoveRange(consents);
+			await dbContext.SaveChangesAsync(TestCancellationToken);
+		}
+
+		// Act
+		var response = await ExchangeCodeRawAsync(httpClient, oauthClientId, code);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_grant",
+			["error_description"] = "The user's consent for this client no longer covers this authorization code.",
+		});
 	}
 
 	[Fact]
