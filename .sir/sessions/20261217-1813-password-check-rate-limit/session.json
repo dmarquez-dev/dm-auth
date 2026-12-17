@@ -1,0 +1,84 @@
+{
+  "id": "20261217-1813-password-check-rate-limit",
+  "name": "password-check-rate-limit",
+  "scope": "small",
+  "branchType": "fix",
+  "status": "WRAPPED",
+  "started": "2026-12-17T18:13:34Z",
+  "ended": "2026-12-17T18:37:45Z",
+  "integration": "pr",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "criteria": [
+    "C1: RateLimitingSettings gains a `PasswordCheck` property of type FixedWindowPolicySettings, documented as the per-account limit shared by POST /api/users/me/change-password and POST /api/users/me/delete, counted per signed-in user; the class <summary>, which today speaks only of the anonymous credential endpoints, is reworded so it is true of every property. appsettings.json's RateLimiting section gains `PasswordCheck` with PermitLimit 10 and WindowSeconds 900. Program.cs's RateLimitingSettings validation includes settings.PasswordCheck in the at-least-1 check. IntegrationTestFactory sets RateLimiting:PasswordCheck:PermitLimit to 1000000 beside the five existing UseSetting lines.",
+    "C2: RateLimitingPolicyNames gains a `PasswordCheck` constant. RateLimiterOptionsExtensions gains a public extension method, beside AddIpFixedWindowPolicy and in its layout, that adds a named fixed-window policy partitioned by the ClaimTypes.NameIdentifier value of HttpContext.User, with PermitLimit and Window from its FixedWindowPolicySettings and QueueLimit 0; a request with no such claim falls into one documented fixed partition rather than throwing. Program.cs registers RateLimitingPolicyNames.PasswordCheck with it from rateLimitingSettings.PasswordCheck. The class <summary> is reworded so it describes both policy kinds. Rejection uses the existing RejectWithRetryAfter handler unchanged.",
+    "C3: In Program.cs, `app.UseRateLimiter();` stands after `app.UseAuthorization();` and before `app.MapControllers();`, and nowhere else; the comment above AddRateLimiter, which today says the anonymous credential endpoints are limited per client IP, is reworded to also name the per-account password-check policy and to say why the limiter runs after authentication.",
+    "C4: In UserController, ChangePasswordAsync and DeleteAccountAsync each carry `[EnableRateLimiting(RateLimitingPolicyNames.PasswordCheck)]`, and no other action's attributes change; `grep -c EnableRateLimiting src/DMAuth.Web/Users/UserController.cs` prints 4.",
+    "C5: EndpointRateLimitingTests gains four tests, each named in the three-segment MethodName_Scenario_ExpectedResult form of .sir/disciplines/dotnet-tests.md, each building its own host through RateLimitingTestHost.Create with RateLimiting:PasswordCheck:PermitLimit 2 and WindowSeconds 3600, and each asserting that the user's registration and login succeeded before the requests under test: (a) three wrong-current-password requests to POST /api/users/me/change-password answer 401, 401, then 429 with a Retry-After header; (b) three wrong-current-password requests to POST /api/users/me/delete answer 400, 400, then 429 with a Retry-After header; (c) two wrong-password requests to change-password then one to delete, from the same user, answer 429 on the third (one shared count); (d) after one user's two wrong-password requests, a second signed-in user's first request is not 429. Each of the four is shown red under an injected defect (for (a), (b) and (c) the attribute on the relevant action removed; for (d) the partition key replaced by a constant), and the source is restored afterwards.",
+    "C6: RateLimitingSettingsTests: Startup_WithNoRateLimitingOverride_BindsTheAppSettingsDefaults asserts PasswordCheck PermitLimit 10 and WindowSeconds 900; Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException gains InlineData rows for RateLimiting:PasswordCheck:PermitLimit and RateLimiting:PasswordCheck:WindowSeconds; Startup_WithIntegrationTestFactory_BindsEveryPermitLimitToOneMillion asserts PasswordCheck.PermitLimit is 1000000.",
+    "C7: Every new or changed public or private member carries XML documentation with two tabs after ///, as the touched files already do, and lambda parameters are descriptive names, never single letters.",
+    "C8: `dotnet build src/DM-Auth.sln` reports 0 errors and no warning in a changed file, and `dotnet test src/DM-Auth.sln --no-build`, run after that build on the final tree, exits 0; where its only failures are the known RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException ObjectDisposedException flake (backlog row from 20261205-0132-client-registration-consistency), one re-run of the whole command exits 0 and both runs are reported. `git diff --name-only 3862f58` lists only the nine source and test files handed to the implementer.",
+    "C9: Backlog row 131 (`2026-12-17 20261216-1651-user-self-service [correctness/security risk] Add one per-account rate limiter, partitioned by the signed-in user id, ...`) is deleted from .sir/backlog.md, with no other row changed except a moved citation re-measured against the tree."
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "taskId": "T1",
+      "question": "C5(b) expects 401, 401, then 429 from POST /api/users/me/delete, but that endpoint answers a wrong current password with 400 (DeleteUserAccountHandler.cs:63, pinned by DeleteUserAccountTests.cs:143), and the test asserts 400, 400, 429. How should C5(b) read?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "Amend C5(b) to 400, 400, then 429 with a Retry-After header (Gate 3 D1, recommended option); no code change, recorded as A1.",
+      "options": [
+        {
+          "summary": "Amend C5(b) to read 400, 400, then 429 with a Retry-After header",
+          "rationale": "Matches what the endpoint does and what the test already asserts, so no code changes; keeps the delete endpoint's existing, tested wrong-password status.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Application/Features/Users/DeleteAccount/DeleteUserAccountHandler.cs",
+              "tests/DMAuth.Tests.Integration/Users/DeleteUserAccountTests.cs"
+            ]
+          }
+        },
+        {
+          "summary": "Amend C5(b) to name no status: the first two are not 429, the third is 429 with Retry-After",
+          "rationale": "Mirrors how the existing Login limit test asserts, but needs a test edit and a re-review, and the test would no longer show that the two counted requests were authenticated wrong-password attempts.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "tests/DMAuth.Tests.Integration/RateLimiting/EndpointRateLimitingTests.cs"
+            ]
+          }
+        },
+        {
+          "summary": "Keep the letter and make DeleteUserAccountHandler return Unauthorized",
+          "rationale": "Delete and change-password would fail a wrong password the same way, but it changes a public status code outside this session's files, breaks DeleteUserAccountTests, and the SPA may depend on the 400.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E1",
+      "criterion": "C5",
+      "before": "(b) the same for POST /api/users/me/delete;",
+      "after": "(b) three wrong-current-password requests to POST /api/users/me/delete answer 400, 400, then 429 with a Retry-After header;"
+    }
+  ],
+  "runs": [
+    {
+      "cc": "3f5968ed-6fd9-4d23-97cb-d146f099f589",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-17T18:13:34Z",
+      "ended": "2026-12-17T18:37:45Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 2, "escalationsRaised": 1, "reviewRounds": 0 }
+}

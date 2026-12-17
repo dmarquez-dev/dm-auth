@@ -57,6 +57,8 @@ public class RateLimitingSettingsTests
 		settings.Revoke.WindowSeconds.Should().Be(60);
 		settings.LoginAccount.PermitLimit.Should().Be(10);
 		settings.LoginAccount.WindowSeconds.Should().Be(900);
+		settings.PasswordCheck.PermitLimit.Should().Be(10);
+		settings.PasswordCheck.WindowSeconds.Should().Be(900);
 	}
 
 	[Theory]
@@ -70,6 +72,8 @@ public class RateLimitingSettingsTests
 	[InlineData("RateLimiting:Token:WindowSeconds")]
 	[InlineData("RateLimiting:Revoke:PermitLimit")]
 	[InlineData("RateLimiting:Revoke:WindowSeconds")]
+	[InlineData("RateLimiting:PasswordCheck:PermitLimit")]
+	[InlineData("RateLimiting:PasswordCheck:WindowSeconds")]
 	public void Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException(string key)
 	{
 		// Arrange
@@ -105,5 +109,6 @@ public class RateLimitingSettingsTests
 		settings.Register.PermitLimit.Should().Be(1000000);
 		settings.Token.PermitLimit.Should().Be(1000000);
 		settings.Revoke.PermitLimit.Should().Be(1000000);
+		settings.PasswordCheck.PermitLimit.Should().Be(1000000);
 	}
 }
