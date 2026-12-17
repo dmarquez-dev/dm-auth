@@ -175,6 +175,7 @@ public sealed class UserController(
 	/// </param>
 	[Authorize]
 	[HttpPost("me/change-password")]
+	[EnableRateLimiting(RateLimitingPolicyNames.PasswordCheck)]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -207,6 +208,7 @@ public sealed class UserController(
 	/// </param>
 	[Authorize]
 	[HttpPost("me/delete")]
+	[EnableRateLimiting(RateLimitingPolicyNames.PasswordCheck)]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]

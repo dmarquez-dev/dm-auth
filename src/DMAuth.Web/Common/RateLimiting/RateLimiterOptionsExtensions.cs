@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using DMAuth.Web.Common.Settings;
 using Microsoft.AspNetCore.RateLimiting;
@@ -8,11 +9,13 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace DMAuth.Web.Common.RateLimiting;
 
 /// <summary>
-///		Registers the per-client-IP fixed-window policies and the 429 rejection response on
-///		<see cref="RateLimiterOptions"/>. A client is identified by its IPv4 address, with an
-///		IPv4-mapped IPv6 address mapped to its IPv4 form, or by the /64 prefix of its IPv6 address.
-///		The <c>Retry-After</c> value comes from <see cref="RetryAfterHeader.ToDeltaSeconds"/>,
-///		which the per-account login limit shares.
+///		Registers the fixed-window policies and the 429 rejection response on
+///		<see cref="RateLimiterOptions"/>. A per-client-IP policy identifies a client by its IPv4
+///		address, with an IPv4-mapped IPv6 address mapped to its IPv4 form, or by the /64 prefix of
+///		its IPv6 address. A per-user policy identifies a client by the signed-in user's id, so the
+///		rate limiter must run after authentication for the policy to see it. The <c>Retry-After</c>
+///		value comes from <see cref="RetryAfterHeader.ToDeltaSeconds"/>, which the per-account login
+///		limit shares.
 /// </summary>
 public static class RateLimiterOptionsExtensions
 {
@@ -21,6 +24,13 @@ public static class RateLimiterOptionsExtensions
 	///		valid IP address, so it never collides with the partition of a known address.
 	/// </summary>
 	private const string UnknownAddressPartitionKey = "unknown";
+
+	/// <summary>
+	///		The partition shared by every request of a per-user policy that carries no
+	///		<see cref="ClaimTypes.NameIdentifier"/> claim. It is not a user id, so it never collides
+	///		with the partition of a signed-in user.
+	/// </summary>
+	private const string UnknownUserPartitionKey = "unknown-user";
 
 	/// <summary>
 	///		The length in bits of the network prefix that keys an IPv6 address's partition.
@@ -58,6 +68,45 @@ public static class RateLimiterOptionsExtensions
 			httpContext =>
 				RateLimitPartition.GetFixedWindowLimiter(
 					GetPartitionKey(httpContext),
+					partitionKey =>
+						new FixedWindowRateLimiterOptions
+						{
+							PermitLimit = policySettings.PermitLimit,
+							Window = TimeSpan.FromSeconds(policySettings.WindowSeconds),
+							QueueLimit = 0,
+						}));
+
+		return options;
+	}
+
+	/// <summary>
+	///		Adds a named fixed-window policy that partitions requests by the signed-in user's
+	///		<see cref="ClaimTypes.NameIdentifier"/> claim and never queues a request over the limit.
+	///		A request with no such claim is counted in one shared unknown-user partition rather than
+	///		rejected or failed.
+	/// </summary>
+	/// <param name="options">
+	///		The rate limiter options to add the policy to.
+	/// </param>
+	/// <param name="policyName">
+	///		The name endpoints use to opt into the policy.
+	/// </param>
+	/// <param name="policySettings">
+	///		The permit limit and window length of the policy.
+	/// </param>
+	/// <returns>
+	///		The same options, so further policies can be chained.
+	/// </returns>
+	public static RateLimiterOptions AddUserFixedWindowPolicy(
+		this RateLimiterOptions options,
+		string policyName,
+		FixedWindowPolicySettings policySettings)
+	{
+		options.AddPolicy(
+			policyName,
+			httpContext =>
+				RateLimitPartition.GetFixedWindowLimiter(
+					GetUserPartitionKey(httpContext),
 					partitionKey =>
 						new FixedWindowRateLimiterOptions
 						{
@@ -121,6 +170,22 @@ public static class RateLimiterOptionsExtensions
 
 		return remoteIpAddress.ToString();
 	}
+
+	/// <summary>
+	///		Computes the per-user partition key of a request from the
+	///		<see cref="ClaimTypes.NameIdentifier"/> claim of its authenticated principal, the claim
+	///		the current-user service reads. A request with no such claim shares the unknown-user
+	///		partition.
+	/// </summary>
+	/// <param name="httpContext">
+	///		The request whose partition key is computed.
+	/// </param>
+	/// <returns>
+	///		The partition key of the request.
+	/// </returns>
+	private static string GetUserPartitionKey(HttpContext httpContext) =>
+		httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+			?? UnknownUserPartitionKey;
 
 	/// <summary>
 	///		Writes the /64 network prefix of an IPv6 address in CIDR notation, such as

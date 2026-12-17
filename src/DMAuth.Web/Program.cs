@@ -119,6 +119,7 @@ builder.Services
 				settings.Register,
 				settings.Token,
 				settings.Revoke,
+				settings.PasswordCheck,
 			}
 				.All(policySettings =>
 					policySettings.PermitLimit >= 1
@@ -126,8 +127,12 @@ builder.Services
 		"RateLimiting: every PermitLimit and WindowSeconds must be at least 1.")
 	.ValidateOnStart();
 
-// Limit the anonymous credential endpoints per client IP. Each endpoint opts into its own
-// policy with [EnableRateLimiting]; there is no global limiter.
+// Limit the anonymous credential endpoints per client IP, and limit change-password and delete,
+// the signed-in endpoints that check the current password, per account with one PasswordCheck
+// policy they share. Each endpoint opts into its policy with [EnableRateLimiting]; there is no
+// global limiter. UseRateLimiter runs after authentication and authorization below, because the
+// PasswordCheck policy partitions by the authenticated user's id, and so an unauthenticated
+// request to an [Authorize] endpoint is answered 401 without being counted.
 builder.Services.AddRateLimiter(options =>
 	options.RejectWithRetryAfter());
 builder.Services
@@ -148,7 +153,10 @@ builder.Services
 				rateLimitingSettings.Token)
 			.AddIpFixedWindowPolicy(
 				RateLimitingPolicyNames.Revoke,
-				rateLimitingSettings.Revoke);
+				rateLimitingSettings.Revoke)
+			.AddUserFixedWindowPolicy(
+				RateLimitingPolicyNames.PasswordCheck,
+				rateLimitingSettings.PasswordCheck);
 	});
 
 // Limit login attempts per account as well as per client IP. The filter owns the per-account
@@ -274,9 +282,9 @@ if (!app.Environment.IsDevelopment())
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseCors("AllowSpa");
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 
 app.Run();
