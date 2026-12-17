@@ -5,6 +5,7 @@ using DMAuth.Application.Features.Users.Login;
 using DMAuth.Application.Features.Users.Register;
 using DMAuth.Application.Features.Users.UpdateProfile;
 using DMAuth.Web.Common;
+using DMAuth.Web.Common.Csrf;
 using DMAuth.Web.Common.CurrentUser;
 using DMAuth.Web.Common.RateLimiting;
 using DMAuth.Web.Users.Requests;
@@ -101,11 +102,16 @@ public sealed class UserController(
 	}
 
 	/// <summary>
-	///		Terminates the current user session.
+	///		Terminates the current user session. The request must carry the header
+	///		<c>X-Requested-With: XMLHttpRequest</c>; without it the request is answered 400 Bad Request
+	///		and the session stays valid.
 	/// </summary>
 	[Authorize]
 	[HttpPost("logout")]
+	[RequireXRequestedWithHeader]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
+	[ProducesResponseType(StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 	public async Task<IActionResult> LogoutAsync()
 	{
 		await HttpContext.SignOutAsync(
