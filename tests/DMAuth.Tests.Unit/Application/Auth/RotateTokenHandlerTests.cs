@@ -5,6 +5,7 @@ using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Results;
 using DMAuth.Application.Features.Auth.RotateToken;
 using DMAuth.Domain.Entities.Client;
+using DMAuth.Domain.Entities.Consent;
 using DMAuth.Domain.Entities.RefreshToken;
 using DMAuth.Domain.Entities.User;
 using DMAuth.Domain.Enums;
@@ -25,6 +26,7 @@ public class RotateTokenHandlerTests
 	private readonly IPasswordHasher _passwordHasher = Substitute.For<IPasswordHasher>();
 	private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
 	private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
+	private readonly IConsentRepository _consentRepository = Substitute.For<IConsentRepository>();
 	private readonly RotateTokenHandler _handler;
 	private readonly Client _activeClient = CreateActiveClient();
 
@@ -39,6 +41,13 @@ public class RotateTokenHandlerTests
 		_userRepository.FindByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
 			.Returns(CreateUser());
 
+		_consentRepository.FindByUserAndClientAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+			.Returns(callInfo =>
+				new Consent(
+					callInfo.ArgAt<Guid>(0),
+					callInfo.ArgAt<Guid>(1),
+					CoveringConsentScopes));
+
 		_unitOfWork.TrySaveChangesAsync(Arg.Any<CancellationToken>())
 			.Returns(true);
 
@@ -46,6 +55,7 @@ public class RotateTokenHandlerTests
 			_clientRepository,
 			_refreshTokenRepository,
 			_userRepository,
+			_consentRepository,
 			_tokenService,
 			_passwordHasher,
 			_unitOfWork);
@@ -517,6 +527,71 @@ public class RotateTokenHandlerTests
 		result.IsSuccess.Should().BeTrue();
 	}
 
+	[Fact]
+	public async Task Handle_WhenUserHoldsNoConsentForClient_ReturnsInvalidWithoutRotatingOrSaving()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		_consentRepository.FindByUserAndClientAsync(token.UserId, _activeClient.Id, Arg.Any<CancellationToken>())
+			.Returns((Consent?)null);
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(ConsentNoLongerCoversTokenError);
+		token.RevokedAt.Should().BeNull();
+		token.ReplacedByToken.Should().BeNull();
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task Handle_WhenConsentLacksOneOfTokenScopes_ReturnsInvalidWithoutRotatingOrSaving()
+	{
+		// Arrange
+		SetupActiveClient();
+
+		var token = CreateActiveRefreshToken();
+
+		_refreshTokenRepository.FindByTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns(token);
+
+		_consentRepository.FindByUserAndClientAsync(token.UserId, _activeClient.Id, Arg.Any<CancellationToken>())
+			.Returns(new Consent(
+				token.UserId,
+				_activeClient.Id,
+				"OpenID offline_access"));
+
+		// Act
+		var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+		// Assert
+		result.IsSuccess.Should().BeFalse();
+		result.ErrorType.Should().Be(ResultError.Invalid);
+		result.Error.Should().Be(ConsentNoLongerCoversTokenError);
+		token.RevokedAt.Should().BeNull();
+		token.ReplacedByToken.Should().BeNull();
+		_refreshTokenRepository.DidNotReceive().Add(Arg.Any<RefreshToken>());
+		await _refreshTokenRepository.DidNotReceive().RevokeByTokenFamilyAsync(
+			Arg.Any<Guid>(),
+			Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+		await _unitOfWork.DidNotReceive().TrySaveChangesAsync(Arg.Any<CancellationToken>());
+	}
+
 	private User SetupUserWithChangedPassword()
 	{
 		var user = CreateUser();
@@ -596,6 +671,8 @@ public class RotateTokenHandlerTests
 	private const string PlainToken = "test_plain_refresh_token";
 	private const string UserNotAvailableError = "The user this refresh token was issued to is not available.";
 	private const string IssuedBeforePasswordChangeError = "Refresh token was issued before the user's password changed.";
+	private const string ConsentNoLongerCoversTokenError = "The user's consent for this client no longer covers this refresh token.";
+	private const string CoveringConsentScopes = "openid profile offline_access";
 	private const string ConfidentialSecret = "correct_client_secret";
 	private const string ConfidentialSecretHash = "$2a$12$exampleclientsecrethashvalue";
 }

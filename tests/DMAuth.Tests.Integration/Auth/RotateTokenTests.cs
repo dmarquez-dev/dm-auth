@@ -3,8 +3,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DMAuth.Application.Features.Clients.Register;
+using DMAuth.Infrastructure.Persistence;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 
@@ -174,6 +177,48 @@ public class RotateTokenTests(IntegrationTestFactory factory)
 		var json = await RotateTokenAsync(httpClient, oauthClientId, refreshToken);
 
 		json.GetProperty("refresh_token").GetString().Should().NotBeNullOrEmpty();
+	}
+
+	[Fact]
+	public async Task RotateToken_WhenConsentDeletedAfterTokenIssued_Returns400InvalidGrant()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var httpClient = await factory.CreateAuthenticatedClientAsync(
+			$"rotnoconsent-{suffix}@example.com",
+			$"rotnoconsent-{suffix}",
+			cancellationToken: TestCancellationToken);
+
+		var (oauthClientId, refreshToken) = await GetInitialTokensAsync(httpClient);
+
+		using (var deleteScope = factory.Services.CreateScope())
+		{
+			var dbContext = deleteScope.ServiceProvider.GetRequiredService<DmAuthDbContext>();
+			var registeredClient = await dbContext.Clients
+				.SingleAsync(
+					client =>
+						client.ClientId == oauthClientId,
+					TestCancellationToken);
+			var consents = await dbContext.Consents
+				.Where(consent =>
+					consent.ClientId == registeredClient.Id)
+				.ToListAsync(TestCancellationToken);
+			consents.Should().ContainSingle();
+			dbContext.Consents.RemoveRange(consents);
+			await dbContext.SaveChangesAsync(TestCancellationToken);
+		}
+
+		// Act
+		var response = await RotateTokenRawAsync(httpClient, oauthClientId, refreshToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		var body = await ReadErrorBodyAsync(response);
+		body.Should().BeEquivalentTo(new Dictionary<string, string>
+		{
+			["error"] = "invalid_grant",
+			["error_description"] = "The user's consent for this client no longer covers this refresh token.",
+		});
 	}
 
 	[Fact]

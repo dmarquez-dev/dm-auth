@@ -24,12 +24,16 @@ namespace DMAuth.Application.Features.Auth.ExchangeToken;
 ///		already-used path, and an expired code is answered as expired first.
 ///		A code created before the user's last password change is answered as invalid without
 ///		marking it used, revoking a refresh token family or saving anything.
+///		A code whose scopes the user's consent for the client no longer covers, because the
+///		consent was revoked or narrowed after the code was issued, is answered as invalid without
+///		marking it used, revoking a refresh token family or saving anything.
 /// </summary>
 public sealed class ExchangeTokenHandler(
 	IClientRepository clientRepository,
 	IAuthorizationCodeRepository authorizationCodeRepository,
 	IRefreshTokenRepository refreshTokenRepository,
 	IUserRepository userRepository,
+	IConsentRepository consentRepository,
 	ITokenService tokenService,
 	IPasswordHasher passwordHasher,
 	IUnitOfWork unitOfWork)
@@ -134,6 +138,16 @@ public sealed class ExchangeTokenHandler(
 				"Authorization code was issued before the user's password changed.");
 		}
 
+		if (!await IsCoveredByConsentAsync(
+			authCode.UserId,
+			client.Id,
+			authCode.Scopes,
+			cancellationToken))
+		{
+			return TypedResult<ExchangeTokenResponse>.Invalid(
+				"The user's consent for this client no longer covers this authorization code.");
+		}
+
 		authCode.MarkAsUsed();
 
 		var scopes = authCode.Scopes
@@ -219,6 +233,52 @@ public sealed class ExchangeTokenHandler(
 
 		return TypedResult<ExchangeTokenResponse>.Invalid(
 			"Authorization code has already been used.");
+	}
+
+	/// <summary>
+	///		Returns whether the user still holds a consent for the client that grants every one of
+	///		the given scopes; false when the user holds no consent for the client.
+	///		Scopes are compared with <see cref="Scope.Comparer"/>, as consent is granted.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user the authorization code was issued to.
+	/// </param>
+	/// <param name="clientId">
+	///		The internal identifier of the client the authorization code was issued to.
+	/// </param>
+	/// <param name="scopes">
+	///		The space-delimited scopes of the authorization code.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		True when the user's consent for the client covers every scope; otherwise false.
+	/// </returns>
+	private async Task<bool> IsCoveredByConsentAsync(
+		Guid userId,
+		Guid clientId,
+		string scopes,
+		CancellationToken cancellationToken)
+	{
+		var consent = await consentRepository.FindByUserAndClientAsync(
+			userId,
+			clientId,
+			cancellationToken);
+
+		if (consent is null)
+		{
+			return false;
+		}
+
+		var grantedScopes = consent.GrantedScopes
+			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+			.ToHashSet(Scope.Comparer);
+
+		return scopes
+			.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+			.All(scope =>
+				grantedScopes.Contains(scope));
 	}
 
 	private bool IsClientAuthenticated(

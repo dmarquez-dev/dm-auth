@@ -1,0 +1,69 @@
+{
+  "id": "20261217-1733-exchange-requires-consent",
+  "name": "exchange-requires-consent",
+  "scope": "small",
+  "branchType": "fix",
+  "status": "WRAPPED",
+  "started": "2026-12-17T17:33:38Z",
+  "ended": "2026-12-17T18:01:42Z",
+  "integration": "pr",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "criteria": [
+    "C1: ExchangeTokenHandler takes IConsentRepository and, after its user and password-changed checks and before authCode.MarkAsUsed(), loads FindByUserAndClientAsync(authCode.UserId, client.Id); where that returns null, or the consent's GrantedScopes (split on ' ', compared with Scope.Comparer) do not contain every scope of authCode.Scopes, it returns TypedResult<ExchangeTokenResponse>.Invalid(\"The user's consent for this client no longer covers this authorization code.\") without marking the code used, adding a refresh token, revoking a token family, or calling SaveChangesAsync or TrySaveChangesAsync.",
+    "C2: RotateTokenHandler takes IConsentRepository and, after its password-changed check and before tokenService.GenerateRefreshToken(), loads FindByUserAndClientAsync(token.UserId, client.Id); where that returns null, or the consent's GrantedScopes (split on ' ', compared with Scope.Comparer) do not contain every scope of token.Scopes, it returns TypedResult<ExchangeTokenResponse>.Invalid(\"The user's consent for this client no longer covers this refresh token.\") without rotating the token, adding a refresh token, revoking its family, or calling SaveChangesAsync or TrySaveChangesAsync.",
+    "C3: ExchangeTokenHandlerTests gains one test for a missing consent and one for a consent whose GrantedScopes lack one of the code's scopes, each named in the three-segment MethodName_Scenario_ExpectedResult form of .sir/disciplines/dotnet-tests.md, each asserting IsSuccess false, ErrorType Invalid and the C1 description, and that the unit of work received neither SaveChangesAsync nor TrySaveChangesAsync; the existing success-path tests are given a covering consent and still pass. Each new test is shown red under an injected defect (the C1 check removed), and the file is restored afterwards.",
+    "C4: RotateTokenHandlerTests gains the same two tests for rotation (missing consent; consent lacking one of the token's scopes), in the same naming form, asserting IsSuccess false, ErrorType Invalid, the C2 description, no save, and that the presented token's RevokedAt and ReplacedByToken are still null (it was not rotated); the existing success-path tests are given a covering consent and still pass. Each new test is shown red under an injected defect (the C2 check removed), and the file is restored afterwards.",
+    "C5: ExchangeTokenTests gains an integration test that registers a client, grants consent and takes a code through the existing helpers, deletes that user's Consent row for the client directly through DmAuthDbContext in a service scope (as RevokeConsentTests.cs:234 seeds), then posts the code to /connect/token and expects 400 with error invalid_grant and error_description equal to the C1 description. It is shown red under the C1 injected defect.",
+    "C6: RotateTokenTests gains an integration test that obtains a refresh token through the existing offline_access helpers, deletes the Consent row directly through DmAuthDbContext as in C5, then posts grant_type=refresh_token and expects 400 with error invalid_grant and error_description equal to the C2 description. It is shown red under the C2 injected defect.",
+    "C7: The <summary> of ExchangeTokenHandler and of RotateTokenHandler each name the new rule (no covering consent is answered as invalid without saving anything), written with two tabs after /// as the files already are; any new private member carries XML documentation in the same form.",
+    "C8: `dotnet build src/DM-Auth.sln` reports 0 errors and no warning in a changed file, and `dotnet test src/DM-Auth.sln --no-build`, run after that build on the final tree, exits 0; `git diff --name-only` against the session base d0f3ad2 lists only the six files handed to the implementer.",
+    "C9: Backlog row 131 (`2026-12-17 20261216-1651-user-self-service [correctness/security risk] Make ExchangeTokenHandler require a current consent ...`) is deleted from .sir/backlog.md, with no other row changed except a moved citation re-measured against the tree."
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Should refresh-token rotation (RotateTokenHandler) also require a current consent covering the token's scopes, or does this session change only the authorization code exchange, as backlog row 131 names?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Exchange and rotation: both ExchangeTokenHandler and RotateTokenHandler require a current consent covering the code's or token's scopes (Gate 1, option 2).",
+      "options": [
+        {
+          "summary": "Exchange only; carry rotation to the backlog as its own row",
+          "rationale": "Row 131 names ExchangeTokenHandler alone. A rotation check would also reject existing refresh tokens whose consent was later narrowed, because GrantConsentHandler replaces the granted scopes when a new grant is not covered, which is a behaviour change for relying parties that deserves its own decision.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              ".sir/backlog.md:131",
+              "src/DMAuth.Application/Features/Auth/GrantConsent/GrantConsentHandler.cs:85-88",
+              "src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs"
+            ]
+          }
+        },
+        {
+          "summary": "Exchange and rotation both require a covering consent",
+          "rationale": "Closes the remaining window in which an exchange reads the consent, the revocation commits, and the exchange then saves a refresh token that outlives it; costs a second handler, its unit tests, and the narrowed-consent behaviour change.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs",
+              "src/DMAuth.Application/Features/Consents/Revoke/RevokeConsentHandler.cs:58-70"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "cc": "cb4d1f00-0a42-4ac8-ae16-7945263892a2",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-17T17:33:38Z",
+      "ended": "2026-12-17T18:01:42Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 2, "escalationsRaised": 1, "reviewRounds": 0 }
+}
