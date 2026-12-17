@@ -1,0 +1,305 @@
+# frozen: 20261216-1651-user-self-service, Gate 2
+# amended: A1 (escalation E2, CSRF guard on deactivateClient and reactivateClient)
+#
+# HTTP boundary between the API tasks (implement) and the SPA tasks (consume):
+#   /api/consents, /api/consents/{id}          implemented by T2, consumed by T6 (consentApi)
+#   /api/clients/{id}/deactivate|reactivate,
+#   DELETE /api/clients/{id}                   implemented by T3, consumed by T7 (clientApi);
+#                                              the X-Requested-With header in clientApi by T9 (A1)
+#   POST /api/users/me/delete                  implemented by T4, consumed by T8 (userApi)
+# GET /api/version (T5) has no consuming task (the SPA reads its version from the build,
+# contract version.md) and is specified in T5's criteria, not here.
+# Every endpoint not declared here keeps its behaviour at base 4902a3a.
+#
+# Runtime declarations and their source homes (each side imports its own; never re-declared
+# by the other side, since neither side can import across the C#/TypeScript boundary):
+#   - GetConsentsByUserResponse (C#, one element of the 200 body of listConsents): positional
+#     record GetConsentsByUserResponse(Guid ConsentId, string ClientName,
+#     IReadOnlyList<string> GrantedScopes, DateTimeOffset GrantedAt) in
+#     src/DMAuth.Application/Features/Consents/GetByUser/GetConsentsByUserResponse.cs, owned by T2,
+#     returned directly as the body (no Web-layer response model; .NET server discipline,
+#     Solution and layers). ASP.NET Core's default camelCase policy serializes it as below
+#     (src/DMAuth.Web/Program.cs:160-162 adds only an enum converter).
+#   - UserConsent (TypeScript, the same element): export interface UserConsent in
+#     src/DMAuth.Client/src/types/consent.ts, owned by T6.
+#   - DeleteUserAccountRequest (C#, the body of deleteAccount): positional record
+#     DeleteUserAccountRequest(string CurrentPassword) in
+#     src/DMAuth.Web/Users/Requests/DeleteUserAccountRequest.cs, owned by T4.
+#   - DeleteAccountRequest (TypeScript, the same body): exported from
+#     src/DMAuth.Client/src/api/userApi.ts beside ChangePasswordRequest, owned by T8.
+#
+# Shared rules for every operation below:
+#   - Authentication is the cookie session (dm_auth_session) through [Authorize] with no scheme
+#     argument. Without a session the cookie handler answers 401 with an empty body
+#     (Program.cs:74-78). The SPA's interceptor redirects every 401 here to /login
+#     (src/DMAuth.Client/src/api/client.ts:46), which is the intended behaviour: none of these
+#     endpoints answers 401 for any other reason.
+#   - Evaluation order: authentication (401), then, for deactivateClient and reactivateClient
+#     only, the X-Requested-With check (400), then validation (400), then the lookup (404), then,
+#     for the three client operations only, ownership (403), then the state rule (409), then the
+#     change (2xx).
+#   - CSRF guard (A1, escalation E2): deactivateClient and reactivateClient take no body, and
+#     dm_auth_session is SameSite=None (Program.cs:68), so a cross-site form or no-cors POST would
+#     carry the cookie; CORS (Program.cs:200-213) only stops the response being read. Both
+#     therefore require the request header X-Requested-With with the value XMLHttpRequest
+#     (compared ordinally), which no cross-site page can send without a CORS preflight that
+#     AllowSpa refuses for other origins. Without it they answer 400
+#     {"message": "The X-Requested-With header is missing or invalid."} and write nothing. The
+#     check is RequireXRequestedWithHeaderAttribute in src/DMAuth.Web/Common/Csrf/, owned by T3;
+#     clientApi sends the header, owned by T9. revokeConsent and deleteClient are DELETE and
+#     deleteAccount takes a JSON body, so a cross-site page cannot send any of them without a
+#     preflight; they need no header.
+#   - A consent that exists but belongs to another user is indistinguishable from an absent one:
+#     404 with the same message. A client that exists but belongs to another user answers 403
+#     {"message": "You do not have access to this client."}, as GET and PUT /api/clients/{id}
+#     already do (GetClientByIdHandler.cs:31, UpdateClientRegistrationHandler.cs:35; Gate 2 D2).
+#     Nothing is written on any 4xx outcome.
+#   - Failure bodies come from ApiControllerBase.MapError (src/DMAuth.Web/Common/ApiControllerBase.cs:28-41):
+#     {"message": string}. 400 from the validation pipeline comes from ExceptionHandlingMiddleware
+#     (ExceptionHandlingMiddleware.cs:53-60): {"message": string, "errors": {field: [string]}}.
+#     The SPA displays `message` and must not depend on `errors`.
+#   - The message strings named below are exact; the SPA may show them verbatim.
+
+openapi: 3.1.0
+info:
+  title: DM Auth user self-service (session contract)
+  version: 20261216-1651
+paths:
+  /api/consents:
+    get:
+      operationId: listConsents
+      summary: Lists every consent the signed-in user has granted.
+      description: |
+        ConsentController ([Route("api/consents")], [Authorize]) dispatches
+        GetConsentsByUserQuery(UserId = the signed-in user). Read-only.
+        Unpaginated, deliberately: it mirrors GET /api/clients (GetClientsByOwnerQuery carries only
+        OwnerId, src/DMAuth.Application/Features/Clients/GetByOwner/GetClientsByOwnerQuery.cs:12-14),
+        and this contract overrides the EF Core discipline's pagination rule for this endpoint.
+        Contains exactly the consents whose UserId is the signed-in user, whatever the client's
+        IsActive. A consent whose client row cannot be read is omitted (possible only on a store
+        without foreign keys). In NO specified order: the SPA orders the cards itself (newest
+        grantedAt first). The repository read is unordered because SQLite cannot ORDER BY a
+        DateTimeOffset (contract persistence.cs, IConsentRepository.FindByUserIdAsync), and an
+        in-memory sort in the handler would break the EF Core discipline's rule against sorting
+        materialized collections.
+      responses:
+        "200":
+          description: The user's consents; an empty array when there are none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserConsent"
+        "401":
+          description: No session. Empty body.
+
+  /api/consents/{id}:
+    delete:
+      operationId: revokeConsent
+      summary: Deletes one of the signed-in user's consents and revokes that client's grants for the user.
+      description: |
+        Route template {id:guid}; a non-GUID id matches no route and answers 404 with no body.
+        Dispatches RevokeConsentCommand(ConsentId = id, RequestingUserId = the signed-in user).
+        On success, in ONE unit-of-work save (one transaction on a relational provider):
+          1. the consent row is deleted;
+          2. every unused, non-revoked authorization code whose UserId is the user and whose
+             ClientId is the consent's client gets RevokedAt set;
+          3. every non-revoked refresh token whose UserId is the user and whose ClientId is the
+             consent's client gets RevokedAt set.
+        Codes and tokens of the same user for other clients, and of other users for this
+        client, are untouched. A save that throws discards all three (nothing committed).
+        After success the next GET /connect/authorize by this user for this client redirects to
+        the consent step (GetAuthorizationDetails finds no consent).
+        Not idempotent in status: a second DELETE of the same id answers 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Revoked. Empty body.
+        "400":
+          description: id is the empty GUID (validator NotEmpty). Validation body.
+        "401":
+          description: No session. Empty body.
+        "404":
+          description: |
+            No consent with this id, or it belongs to another user. Body {"message": "Consent not found."}.
+            The consent row is unchanged.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+
+  /api/clients/{id}/deactivate:
+    post:
+      operationId: deactivateClient
+      summary: Deactivates one of the signed-in user's clients (reversible).
+      description: |
+        ClientController, [HttpPost("{id:guid}/deactivate")], [RequireXRequestedWithHeader].
+        No request body; the X-Requested-With: XMLHttpRequest header is required (A1).
+        Dispatches DeactivateClientCommand(ClientId = id, RequestingUserId = the signed-in user).
+        Sets IsActive false and UpdatedAt. Writes nothing else (no token or consent is touched).
+        DA-011: an already inactive client answers 409 through a failed result; no exception is
+        thrown, so the response is never 400 or 500 for that state.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Requested-With, in: header, required: true, schema: { type: string, const: XMLHttpRequest } }
+      responses:
+        "204": { description: Deactivated. Empty body. }
+        "400":
+          description: |
+            The X-Requested-With header is absent or not XMLHttpRequest: body
+            {"message": "The X-Requested-With header is missing or invalid."}, nothing written (A1).
+            Or id is the empty GUID: validation body.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "401": { description: No session. Empty body. }
+        "403":
+          description: |
+            The client's OwnerId is another user. Body {"message": "You do not have access to this client."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "404":
+          description: |
+            No client with this id. Body {"message": "Client not found."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "409":
+          description: |
+            The client is already inactive. Body {"message": "Client is already inactive."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+
+  /api/clients/{id}/reactivate:
+    post:
+      operationId: reactivateClient
+      summary: Reactivates one of the signed-in user's inactive clients.
+      description: |
+        ClientController, [HttpPost("{id:guid}/reactivate")], [RequireXRequestedWithHeader].
+        No request body; the X-Requested-With: XMLHttpRequest header is required (A1).
+        Dispatches ReactivateClientCommand(ClientId = id, RequestingUserId = the signed-in user).
+        Sets IsActive true and UpdatedAt. Writes nothing else.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Requested-With, in: header, required: true, schema: { type: string, const: XMLHttpRequest } }
+      responses:
+        "204": { description: Reactivated. Empty body. }
+        "400":
+          description: |
+            The X-Requested-With header is absent or not XMLHttpRequest: body
+            {"message": "The X-Requested-With header is missing or invalid."}, nothing written (A1).
+            Or id is the empty GUID: validation body.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "401": { description: No session. Empty body. }
+        "403":
+          description: |
+            The client's OwnerId is another user. Body {"message": "You do not have access to this client."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "404":
+          description: |
+            No client with this id. Body {"message": "Client not found."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "409":
+          description: |
+            The client is already active. Body {"message": "Client is already active."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+
+  /api/clients/{id}:
+    delete:
+      operationId: deleteClient
+      summary: Permanently deletes one of the signed-in user's INACTIVE clients.
+      description: |
+        ClientController, [HttpDelete("{id:guid}")] (replaces the base behaviour, which only
+        deactivated: DeleteClientHandler.cs:35 at 4902a3a). Dispatches the existing
+        DeleteClientCommand(ClientId, RequestingUserId).
+        Hard delete: the client row is removed in one save, and on a relational provider the
+        configured cascades remove every Consent, AuthorizationCode and RefreshToken whose
+        ClientId is this client, of every user (ConsentConfiguration.cs:62,
+        AuthorizationCodeConfiguration.cs:99, RefreshTokenConfiguration.cs:85: Cascade).
+        No schema change. Irreversible. A second DELETE answers 404.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted. Empty body. }
+        "400": { description: id is the empty GUID. Validation body. }
+        "401": { description: No session. Empty body. }
+        "403":
+          description: |
+            The client's OwnerId is another user. Body {"message": "You do not have access to this client."}. Nothing removed (unchanged from base, DeleteClientHandler.cs:32).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "404":
+          description: |
+            No client with this id. Body {"message": "Client not found."}. Nothing removed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "409":
+          description: |
+            The client is active. Body {"message": "Deactivate the client before deleting it."}. Nothing removed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+
+  /api/users/me/delete:
+    post:
+      operationId: deleteAccount
+      summary: Permanently deletes the signed-in user's account and everything it owns.
+      description: |
+        UserController ([Route("api/users")]), [Authorize], [HttpPost("me/delete")].
+        Dispatches DeleteUserAccountCommand(UserId = the signed-in user, CurrentPassword).
+        The typed-email confirmation is a client-side guard only and is NOT sent.
+        On success, in ONE unit-of-work save (one transaction on a relational provider): every
+        client whose OwnerId is the user is removed, then the user is removed; on a relational
+        provider the cascades remove every Consent, AuthorizationCode and RefreshToken that
+        references the user or any of those clients (Client->User is Restrict,
+        ClientConfiguration.cs:77, which is why the clients go in the same save). A failure at
+        any point of that save leaves the user, the clients and every dependent row in place.
+        Then the controller signs the session out (SignOutAsync with the cookie scheme), so the
+        204 response carries a Set-Cookie that expires dm_auth_session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteAccountRequest" }
+      responses:
+        "204":
+          description: Deleted and signed out. Empty body; Set-Cookie expires dm_auth_session.
+        "400":
+          description: |
+            Either currentPassword is missing or empty (validation body), or it does not match
+            the stored hash: body {"message": "Current password is incorrect."}. Nothing removed;
+            the session stays valid. Deliberately 400 and not 401, so the SPA interceptor does
+            not treat a wrong password as an expired session.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+        "401": { description: No session. Empty body. Nothing removed. }
+        "404":
+          description: |
+            The session names a user that no longer exists. Body {"message": "User not found."}.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+
+components:
+  schemas:
+    UserConsent:
+      type: object
+      additionalProperties: false
+      required: [consentId, clientName, grantedScopes, grantedAt]
+      properties:
+        consentId:
+          type: string
+          format: uuid
+          description: Consent.Id; the {id} revokeConsent takes.
+        clientName:
+          type: string
+          description: The consented client's ClientName as stored (Client.cs:20).
+        grantedScopes:
+          type: array
+          items: { type: string }
+          description: Consent.GrantedScopes split on single spaces, empty entries dropped, stored order kept.
+        grantedAt:
+          type: string
+          format: date-time
+          description: Consent.GrantedAt (DateTimeOffset, ISO 8601 with offset).
+    DeleteAccountRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword: { type: string }
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

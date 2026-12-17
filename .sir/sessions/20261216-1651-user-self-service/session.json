@@ -1,0 +1,53 @@
+{
+  "id": "20261216-1651-user-self-service",
+  "name": "user-self-service",
+  "scope": "standard",
+  "branchType": "feat",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "brief": "Self-service controls for DM Auth users, plus a site version, ahead of external integration. Consents: GET /api/consents lists the signed-in user's consents and DELETE /api/consents/{id} revokes one together with that user's refresh tokens and unused codes for the client; a Connected apps page shows them as cards, linked from the sidebar and dashboard. Clients: POST deactivate and reactivate endpoints, and DELETE becomes a hard delete allowed only on an inactive client (409 when active, 403 for another owner), with the detail page and delete modal (FE-008) updated and DA-011 fixed. Account: POST /api/users/me/delete with the current password removes the user, their clients and every dependent row in one transaction and signs out; the Profile page gains a Danger zone with a typed-email guard. Version: MAJOR.MINOR 1.0 in Directory.Build.props, PATCH from the first-parent commit count computed once in CI/CD and stamped into the API and the SPA, served at GET /api/version and shown in the SPA footers; local builds read 1.0.0-dev. Nine tasks in two serial chains (.NET T1-T5, client T6-T9), four contracts, no migration.",
+  "started": "2026-12-16T16:51:02Z",
+  "ended": "2026-12-17T00:57:53Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "fe684225-9134-4bff-822d-c9a597160730",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-16T16:51:02Z",
+      "ended": "2026-12-16T18:04:06Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "0c9fed5a-2425-4ea4-b7b4-1eda3414ae17",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-16T18:05:08Z",
+      "ended": "2026-12-16T18:50:39Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "de9ca958-9275-479e-87c3-81d672171e07",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-16T18:53:01Z",
+      "ended": "2026-12-16T23:08:22Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "3fe5dd49-b8b4-4886-afc3-5cd465dc3e88",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-16T23:09:22Z",
+      "ended": "2026-12-17T00:57:46Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 5,
+    "escalationsRaised": 3,
+    "reviewRounds": 2
+  },
+  "pushed": true
+}
