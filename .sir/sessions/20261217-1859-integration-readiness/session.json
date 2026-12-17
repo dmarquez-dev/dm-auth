@@ -1,0 +1,49 @@
+{
+  "id": "20261217-1859-integration-readiness",
+  "name": "integration-readiness",
+  "scope": "standard",
+  "status": "WRAPPED",
+  "integration": "pr",
+  "branchType": "fix",
+  "brief": "Clear five backlog rows on the path an external relying party drives through DM Auth. The RSA signing key is parsed once per process into one singleton holder shared by TokenService (now a singleton) and SigningKeyProvider, disposed with the holder, and its credentials kept out of Microsoft.IdentityModel's process-wide provider cache so a disposed key is never reused. The signature-provider eviction row is closed on the 8.16.0 source, which shows eviction never disposes a caller-supplied RSA. A cookie OnValidatePrincipal rejects a session whose user no longer exists, so a deleted account's other sessions answer 401. POST /api/users/logout requires X-Requested-With and the SPA sends it. The exception middleware checks Response.HasStarted and logs and rethrows instead of writing over a started response. Each fix ships with a test red at the base and green after; closed rows leave the backlog at Gate 3.",
+  "started": "2026-12-17T18:59:55Z",
+  "ended": "2026-12-17T23:41:58Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "phase": "discuss",
+      "cc": "e692875b-3bbb-4070-9a61-1e70dde0c063",
+      "sir": "1.0.62",
+      "started": "2026-12-17T18:59:55Z",
+      "ended": "2026-12-17T19:02:54Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "spec",
+      "cc": "b58fd20b-cc3a-43fb-babc-f40309cf1887",
+      "sir": "1.0.62",
+      "started": "2026-12-17T19:03:34Z",
+      "ended": "2026-12-17T19:27:58Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "implement",
+      "cc": "aa035484-8c87-4094-9888-0e4c580c571d",
+      "sir": "1.0.62",
+      "started": "2026-12-17T19:29:50Z",
+      "ended": "2026-12-17T22:49:27Z",
+      "outcome": "complete"
+    },
+    {
+      "phase": "review",
+      "cc": "8194d725-0b01-44cc-92bb-cb51249ee57d",
+      "sir": "1.0.62",
+      "started": "2026-12-17T23:13:39Z",
+      "ended": "2026-12-17T23:41:58Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 2, "reviewRounds": 0 },
+  "pushed": true
+}
