@@ -24,6 +24,8 @@ public static class DependencyInjection
 	///		Configures the Data Protection key ring, which is named for the application and,
 	///		when Key Vault is enabled, encrypted with a Key Vault key.
 	///		Validates the JWT and OAuth settings at startup.
+	///		Registers the RSA signing key holder and the token service as singletons, so the
+	///		signing key is imported once per process and disposed with the container.
 	/// </summary>
 	/// <param name="services">
 	///		The service collection to register services into.
@@ -72,7 +74,8 @@ public static class DependencyInjection
 		}
 
 		services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
-		services.AddScoped<ITokenService, TokenService>();
+		services.AddSingleton<RsaSigningKey>();
+		services.AddSingleton<ITokenService, TokenService>();
 
 		services.AddOptions<JwtSettings>()
 			.Bind(configuration.GetSection("Jwt"))

@@ -5,51 +5,31 @@ using System.Security.Cryptography;
 using System.Text;
 using DMAuth.Application.Common.Interfaces;
 using DMAuth.Application.Common.Settings;
+using DMAuth.Infrastructure.Security;
 using Microsoft.IdentityModel.Tokens;
 
 namespace DMAuth.Infrastructure.Services;
 
 /// <summary>
 ///		Generates RSA-signed JWT access tokens, OIDC ID tokens, and opaque refresh tokens.
+///		Signs with the credentials of the process-wide <see cref="RsaSigningKey"/>, whose
+///		<c>kid</c> is the RFC 7638 JWK Thumbprint the JWKS endpoint advertises.
+///		Holds no per-request state, so it is registered as a singleton.
 /// </summary>
-public sealed class TokenService : ITokenService
+/// <param name="settings">
+///		JWT configuration including the issuer, audience, and expiry settings.
+/// </param>
+/// <param name="signingKey">
+///		The RSA signing key holder whose credentials sign every JWT.
+/// </param>
+public sealed class TokenService(
+	JwtSettings settings,
+	RsaSigningKey signingKey)
+		: ITokenService
 {
-	private readonly JwtSettings _settings;
-	private readonly RsaSecurityKey _signingKey;
-	private readonly SigningCredentials _signingCredentials;
+	private readonly JwtSettings _settings = settings;
+	private readonly SigningCredentials _signingCredentials = signingKey.SigningCredentials;
 	private readonly JwtSecurityTokenHandler _tokenHandler = new();
-
-	/// <summary>
-	///		Initializes the token service and loads the RSA private key from configuration.
-	///		The <c>kid</c> is computed via the RFC 7638 JWK Thumbprint so it matches the
-	///		value advertised by the JWKS endpoint, which derives it from the same formula.
-	/// </summary>
-	/// <param name="settings">
-	///		JWT configuration including the PEM-encoded RSA private key, issuer, audience,
-	///		and expiry settings.
-	/// </param>
-	public TokenService(JwtSettings settings)
-	{
-		_settings = settings;
-
-		var rsa = RSA.Create();
-		rsa.ImportFromPem(settings.RsaPrivateKeyPem);
-
-		_signingKey = new RsaSecurityKey(rsa) { KeyId = ComputeKeyId(rsa) };
-		_signingCredentials = new SigningCredentials(
-			_signingKey,
-			SecurityAlgorithms.RsaSha256);
-	}
-
-	private static string ComputeKeyId(RSA rsa)
-	{
-		var parameters = rsa.ExportParameters(includePrivateParameters: false);
-		var n = Base64UrlEncoder.Encode(parameters.Modulus!);
-		var e = Base64UrlEncoder.Encode(parameters.Exponent!);
-		var thumbprintJson = $"{{\"e\":\"{e}\",\"kty\":\"RSA\",\"n\":\"{n}\"}}";
-		var hash = SHA256.HashData(Encoding.UTF8.GetBytes(thumbprintJson));
-		return Base64UrlEncoder.Encode(hash);
-	}
 
 	/// <inheritdoc />
 	public int AccessTokenExpirySeconds =>
