@@ -4,6 +4,7 @@ using Azure.Identity;
 using DMAuth.Application;
 using DMAuth.Application.Common.Settings;
 using DMAuth.Infrastructure;
+using DMAuth.Web.Common.Authentication;
 using DMAuth.Web.Common.CurrentUser;
 using DMAuth.Web.Common.Middleware;
 using DMAuth.Web.Common.RateLimiting;
@@ -70,18 +71,14 @@ builder.Services
 		options.SlidingExpiration = true;
 		options.ExpireTimeSpan = TimeSpan.FromHours(24);
 
-		// Return 401/403 instead of redirecting — this is an API, not a web app
-		options.Events.OnRedirectToLogin = context =>
-		{
-			context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-			return Task.CompletedTask;
-		};
-		options.Events.OnRedirectToAccessDenied = context =>
-		{
-			context.Response.StatusCode = StatusCodes.Status403Forbidden;
-			return Task.CompletedTask;
-		};
+		// SessionCookieEvents rejects and signs out a session whose user no longer exists, and
+		// returns 401/403 instead of redirecting, because this is an API, not a web app.
+		options.EventsType = typeof(SessionCookieEvents);
 	});
+
+// The cookie handler resolves its events per request. They are scoped because the handler they
+// dispatch to reads the user through the request's scoped database context.
+builder.Services.AddScoped<SessionCookieEvents>();
 
 // Protect the consent form POSTs with a synchronizer token. The cookie travels on the
 // cross-site native form POSTs from the SPA, exactly like the session cookie above.

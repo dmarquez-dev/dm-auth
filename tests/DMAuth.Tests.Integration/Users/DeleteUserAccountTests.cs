@@ -4,6 +4,7 @@ using System.Text.Json;
 using DMAuth.Application.Features.Clients.Register;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Net.Http.Headers;
 
@@ -60,6 +61,58 @@ public class DeleteUserAccountTests(
 			.Subject;
 		sessionCookie.Expires.Should().NotBeNull();
 		sessionCookie.Expires!.Value.Should().BeBefore(DateTimeOffset.UtcNow);
+	}
+
+	/// <summary>
+	///		Verifies that after the account is deleted from one session, a second session of the same
+	///		user is rejected: its profile request answers 401 and carries a Set-Cookie header that
+	///		expires that session's cookie.
+	/// </summary>
+	/// <returns>
+	///		A task that completes when the test has run.
+	/// </returns>
+	[Fact]
+	public async Task DeleteAccount_WithCorrectPassword_RejectsOtherSessionWith401AndExpiresItsCookie()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var email = $"delacct-other-session-{suffix}@example.com";
+		var deletingClient = await factory.CreateAuthenticatedClientAsync(
+			email,
+			$"delacct-other-session-{suffix}",
+			cancellationToken: TestCancellationToken);
+		var otherSessionClient = CreateAnonymousClient();
+		var loginResponse = await otherSessionClient.PostAsJsonAsync(
+			"/api/users/login",
+			new { email, password = Password },
+			TestCancellationToken);
+		loginResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+		var deleteResponse = await deletingClient.PostAsJsonAsync(
+			DeleteAccountPath,
+			new { currentPassword = Password },
+			TestCancellationToken);
+		deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+		// Act
+		var response = await otherSessionClient.GetAsync(
+			"/api/users/me",
+			TestCancellationToken);
+
+		// Assert
+		var setCookieValues = response.Headers.TryGetValues(
+			HeaderNames.SetCookie,
+			out var values)
+				? values.ToList()
+				: [];
+		using (new AssertionScope())
+		{
+			response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+			SetCookieHeaderValue.ParseList(setCookieValues)
+				.Should().ContainSingle(cookie =>
+					cookie.Name.Value == SessionCookieName
+						&& cookie.Expires.HasValue
+						&& cookie.Expires.Value < DateTimeOffset.UtcNow);
+		}
 	}
 
 	/// <summary>
