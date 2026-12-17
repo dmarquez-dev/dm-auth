@@ -43,4 +43,36 @@ public interface IAuthorizationCodeRepository
 	public Task RevokeUnusedByUserAsync(
 		Guid userId,
 		CancellationToken cancellationToken);
+
+	/// <summary>
+	///		Stages, exactly as <see cref="RevokeUnusedByUserAsync"/> does, the revocation of every
+	///		authorization code whose UserId is the given user's, whose ClientId is the given
+	///		client's, and whose UsedAt and RevokedAt are null at save time. Codes of the same user
+	///		for other clients, and of other users for this client, are not selected.
+	///		Nothing is read or written by this call. It follows the same staging, ordering,
+	///		discard and cancellation rules as <see cref="RevokeUnusedByUserAsync"/>: on a
+	///		relational provider it is one set-based update in the save's transaction, applied
+	///		before any staged refresh token revocation and before the tracked changes; on a
+	///		non-relational provider the save revokes each selected code as a tracked change; a
+	///		save that fails, or a TrySaveChangesAsync that returns false, discards it.
+	///		Do not stage it in a unit of work that also holds a tracked, modified authorization
+	///		code it selects that is still unused and unrevoked: the set-based update runs first,
+	///		and the tracked update's concurrency check would then fail on the save's own write.
+	/// </summary>
+	/// <param name="userId">
+	///		The identifier of the user whose unused authorization codes are revoked.
+	/// </param>
+	/// <param name="clientId">
+	///		The entity identifier of the client whose unused authorization codes are revoked.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <exception cref="OperationCanceledException">
+	///		Thrown when the cancellation token is already cancelled.
+	/// </exception>
+	public Task RevokeUnusedByUserAndClientAsync(
+		Guid userId,
+		Guid clientId,
+		CancellationToken cancellationToken);
 }

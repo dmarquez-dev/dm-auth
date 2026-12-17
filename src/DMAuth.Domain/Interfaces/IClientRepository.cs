@@ -28,4 +28,24 @@ public interface IClientRepository
 	public Task<bool> ExistsByClientIdAsync(
 		string clientId,
 		CancellationToken cancellationToken);
+
+	/// <summary>
+	///		Returns the clients whose Id is in the given identifiers, at most one per distinct
+	///		identifier, in no specified order, whatever their IsActive; never null.
+	///		An identifier with no client is skipped silently, and an empty collection of
+	///		identifiers returns an empty list without querying.
+	///		The returned entities are not tracked and are read-only.
+	/// </summary>
+	/// <param name="ids">
+	///		The entity identifiers of the clients to return.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The clients found, untracked and in no specified order.
+	/// </returns>
+	public Task<List<Client>> FindByIdsAsync(
+		IReadOnlyCollection<Guid> ids,
+		CancellationToken cancellationToken);
 }

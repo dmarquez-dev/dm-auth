@@ -140,4 +140,65 @@ public class ClientTests
 		act.Should().Throw<DomainException>()
 			.WithMessage("Client is already inactive.");
 	}
+
+	/// <summary>
+	///		Verifies that reactivating an inactive client marks it as active.
+	/// </summary>
+	[Fact]
+	public void Reactivate_WhenInactive_SetsIsActiveTrue()
+	{
+		// Arrange
+		var client = CreateClient();
+		client.Deactivate();
+
+		// Act
+		client.Reactivate();
+
+		// Assert
+		client.IsActive.Should().BeTrue();
+	}
+
+	/// <summary>
+	///		Verifies that reactivating an inactive client moves its update timestamp
+	///		past the time it was deactivated.
+	/// </summary>
+	[Fact]
+	public void Reactivate_WhenInactive_SetsUpdatedAt()
+	{
+		// Arrange
+		var client = CreateClient();
+		client.Deactivate();
+		var deactivatedAt = client.UpdatedAt!.Value;
+		var clockAdvanced = SpinWait.SpinUntil(
+			() =>
+				DateTimeOffset.UtcNow > deactivatedAt,
+			TimeSpan.FromSeconds(1));
+
+		// Act
+		client.Reactivate();
+
+		// Assert
+		clockAdvanced.Should().BeTrue();
+		client.UpdatedAt.Should().NotBeNull();
+		client.UpdatedAt!.Value.Should().BeAfter(deactivatedAt);
+		client.UpdatedAt!.Value.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(1));
+	}
+
+	/// <summary>
+	///		Verifies that reactivating a client that is already active is rejected
+	///		with a domain exception.
+	/// </summary>
+	[Fact]
+	public void Reactivate_WhenAlreadyActive_ThrowsDomainException()
+	{
+		// Arrange
+		var client = CreateClient();
+
+		// Act
+		var act = () => client.Reactivate();
+
+		// Assert
+		act.Should().Throw<DomainException>()
+			.WithMessage("Client is already active.");
+	}
 }

@@ -73,6 +73,12 @@ export function DashboardPage() {
             Manage clients
           </Link>
           <Link
+            to="/connected-apps"
+            className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            Connected apps
+          </Link>
+          <Link
             to="/profile"
             className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
           >

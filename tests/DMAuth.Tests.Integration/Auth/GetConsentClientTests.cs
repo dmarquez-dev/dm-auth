@@ -61,10 +61,16 @@ public class GetConsentClientTests(IntegrationTestFactory factory)
 		var httpClient = await CreateAuthenticatedClientAsync("ccinactive", suffix);
 		var registered = await RegisterClientAsync(httpClient, $"Inactive Client {suffix}");
 
-		var deleteResponse = await httpClient.DeleteAsync(
-			$"/api/clients/{registered.ClientId}",
+		using var deactivateRequest = new HttpRequestMessage(
+			HttpMethod.Post,
+			$"/api/clients/{registered.ClientId}/deactivate");
+		deactivateRequest.Headers.Add(
+			"X-Requested-With",
+			"XMLHttpRequest");
+		var deactivateResponse = await httpClient.SendAsync(
+			deactivateRequest,
 			TestCancellationToken);
-		deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		deactivateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
 		// Act
 		var response = await httpClient.GetAsync(

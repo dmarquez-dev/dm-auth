@@ -6,7 +6,8 @@ namespace DMAuth.Tests.Integration.Persistence;
 
 /// <summary>
 ///		Persistence tests for <see cref="RefreshTokenRepository"/>: a staged user-wide or
-///		family-wide revocation revokes a token another context inserted after it was staged.
+///		family-wide revocation revokes a token another context inserted after it was staged, and a
+///		staged revocation of one user's tokens for one client revokes no other token.
 /// </summary>
 public class RefreshTokenRepositoryTests
 {
@@ -179,6 +180,118 @@ public class RefreshTokenRepositoryTests
 				token.RevokedAt != null);
 		tokens.Should().ContainSingle(token =>
 			token.TokenHash == "family-race-other-family"
+			&& token.RevokedAt == null);
+	}
+
+	/// <summary>
+	///		Verifies on SQLite that a staged revocation for one user and one client revokes that
+	///		user's live token for that client, and neither that user's token for another client
+	///		nor another user's token for that client.
+	/// </summary>
+	[Fact]
+	public async Task RevokeByUserAndClientAsync_OnSqlite_RevokesOnlyThatUsersLiveTokensForThatClient()
+	{
+		// Arrange
+		await using var database = await PersistenceTestDatabase.CreateSqliteAsync(CancellationToken.None);
+		var (userA, clientX) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var (userB, clientY) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var suffix = Guid.NewGuid().ToString("N");
+		await database.SeedRefreshTokenAsync(
+			$"a-x-{suffix}",
+			userA.Id,
+			clientX.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+		await database.SeedRefreshTokenAsync(
+			$"a-y-{suffix}",
+			userA.Id,
+			clientY.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+		await database.SeedRefreshTokenAsync(
+			$"b-x-{suffix}",
+			userB.Id,
+			clientX.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+
+		await using var revokingContext = database.CreateContext();
+		await new RefreshTokenRepository(revokingContext)
+			.RevokeByUserAndClientAsync(
+				userA.Id,
+				clientX.Id,
+				CancellationToken.None);
+
+		// Act
+		await ((IUnitOfWork)revokingContext).SaveChangesAsync(CancellationToken.None);
+
+		// Assert
+		var tokensOfA = await database.ReadTokensOfUserAsync(userA.Id, CancellationToken.None);
+		var tokensOfB = await database.ReadTokensOfUserAsync(userB.Id, CancellationToken.None);
+		tokensOfA.Should().ContainSingle(token =>
+			token.TokenHash == $"a-x-{suffix}"
+			&& token.RevokedAt != null);
+		tokensOfA.Should().ContainSingle(token =>
+			token.TokenHash == $"a-y-{suffix}"
+			&& token.RevokedAt == null);
+		tokensOfB.Should().ContainSingle(token =>
+			token.TokenHash == $"b-x-{suffix}"
+			&& token.RevokedAt == null);
+	}
+
+	/// <summary>
+	///		Verifies on the in-memory provider that a staged revocation for one user and one
+	///		client revokes that user's live token for that client, and neither that user's token
+	///		for another client nor another user's token for that client.
+	/// </summary>
+	[Fact]
+	public async Task RevokeByUserAndClientAsync_OnInMemory_RevokesOnlyThatUsersLiveTokensForThatClient()
+	{
+		// Arrange
+		await using var database = PersistenceTestDatabase.CreateInMemory();
+		var (userA, clientX) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var (userB, clientY) = await database.SeedUserAndClientAsync(CancellationToken.None);
+		var suffix = Guid.NewGuid().ToString("N");
+		await database.SeedRefreshTokenAsync(
+			$"a-x-{suffix}",
+			userA.Id,
+			clientX.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+		await database.SeedRefreshTokenAsync(
+			$"a-y-{suffix}",
+			userA.Id,
+			clientY.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+		await database.SeedRefreshTokenAsync(
+			$"b-x-{suffix}",
+			userB.Id,
+			clientX.Id,
+			Guid.NewGuid(),
+			CancellationToken.None);
+
+		await using var revokingContext = database.CreateContext();
+		await new RefreshTokenRepository(revokingContext)
+			.RevokeByUserAndClientAsync(
+				userA.Id,
+				clientX.Id,
+				CancellationToken.None);
+
+		// Act
+		await ((IUnitOfWork)revokingContext).SaveChangesAsync(CancellationToken.None);
+
+		// Assert
+		var tokensOfA = await database.ReadTokensOfUserAsync(userA.Id, CancellationToken.None);
+		var tokensOfB = await database.ReadTokensOfUserAsync(userB.Id, CancellationToken.None);
+		tokensOfA.Should().ContainSingle(token =>
+			token.TokenHash == $"a-x-{suffix}"
+			&& token.RevokedAt != null);
+		tokensOfA.Should().ContainSingle(token =>
+			token.TokenHash == $"a-y-{suffix}"
+			&& token.RevokedAt == null);
+		tokensOfB.Should().ContainSingle(token =>
+			token.TokenHash == $"b-x-{suffix}"
 			&& token.RevokedAt == null);
 	}
 

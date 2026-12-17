@@ -61,10 +61,14 @@ test.describe('Client CRUD', () => {
     const { clientId } = await createRes.json() as { clientId: string }
 
     await page.goto(`/clients/${clientId}`)
-    await page.getByRole('button', { name: /delete client/i }).click()
+
+    // Only an inactive client can be deleted: deactivate it first
+    await page.getByRole('button', { name: 'Deactivate client', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete permanently', exact: true }).click()
 
     // Confirm in the modal
-    await page.getByRole('button', { name: /^delete$/i }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete client permanently?' })
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
 
     await expect(page).toHaveURL('/clients')
   })

@@ -45,4 +45,16 @@ describe('clientApi', () => {
     await clientApi.deleteClient('abc-123')
     expect(apiClient.delete).toHaveBeenCalledWith('/api/clients/abc-123')
   })
+
+  it('deactivateClient(id) POSTs to /api/clients/:id/deactivate with no body and the X-Requested-With header', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
+    await clientApi.deactivateClient('abc-123')
+    expect(apiClient.post).toHaveBeenCalledWith('/api/clients/abc-123/deactivate', undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+  })
+
+  it('reactivateClient(id) POSTs to /api/clients/:id/reactivate with no body and the X-Requested-With header', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
+    await clientApi.reactivateClient('abc-123')
+    expect(apiClient.post).toHaveBeenCalledWith('/api/clients/abc-123/reactivate', undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+  })
 })

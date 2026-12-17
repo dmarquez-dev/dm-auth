@@ -91,4 +91,10 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('link', { name: /manage clients/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /edit profile/i })).toBeInTheDocument()
   })
+
+  it('renders a Connected apps quick-action link that points to /connected-apps', () => {
+    vi.mocked(clientApi.listClients).mockReturnValue(new Promise(() => {}) as never)
+    setup()
+    expect(screen.getByRole('link', { name: 'Connected apps' })).toHaveAttribute('href', '/connected-apps')
+  })
 })

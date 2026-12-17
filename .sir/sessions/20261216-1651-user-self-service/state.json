@@ -1,0 +1,155 @@
+{
+  "session": "20261216-1651-user-self-service",
+  "updatedAt": "2026-12-17T00:02:57Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261216-1651-user-self-service",
+  "branch": "feat/user-self-service",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln --no-restore",
+      "runnable": true,
+      "probe": "re-probed in the worktree at 0f13139 (Gate 3): Build succeeded, 0 Warning(s), 0 Error(s), exit=0"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln --no-build",
+      "runnable": true,
+      "probe": "re-probed in the worktree at 0f13139 (Gate 3): unit Passed 402, Failed 0; integration Passed 303, Failed 0; exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "re-probed in the worktree at 0f13139 (Gate 3): 8 problems (0 errors, 8 warnings), exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "re-probed in the worktree at 0f13139 (Gate 3): Test Files 19 passed (19), Tests 198 passed (198), exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "re-probed in the worktree at 0f13139 (Gate 3): built in 223ms, exit=0"
+    },
+    {
+      "command": "dotnet ef --version",
+      "runnable": true,
+      "probe": "10.0.15, exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "4902a3ae03ed4ef9bb81a7f045dc01ab5ecec954", "commit": "aa47bdaa661bff076d1cba171a27692d1a3dade2", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "aa47bdaa661bff076d1cba171a27692d1a3dade2", "commit": "02484f6fcc11e1ff260506ac41d1997e3e498c7c", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 1, "startRef": "02484f6fcc11e1ff260506ac41d1997e3e498c7c", "commit": "e4f51dc12f132145b1bc96e5c29e22f245afcb6c", "model": "opus" },
+    { "id": "T4", "status": "done", "revisionRounds": 0, "startRef": "e4f51dc12f132145b1bc96e5c29e22f245afcb6c", "commit": "a41a4cf747d46c6e769e8b6ecc63cd631f86a680", "model": "opus" },
+    { "id": "T5", "status": "done", "revisionRounds": 1, "startRef": "a41a4cf747d46c6e769e8b6ecc63cd631f86a680", "commit": "8e021230632c064ef757d9b5bae7fdfb45f15e49", "model": "opus", "note": "Gate 3 fix-now of advisory A1 (docs/deployment.md:511) is revision round 1, committed as 8e02123; the first review's commit was 0f13139." },
+    { "id": "T6", "status": "done", "revisionRounds": 0, "startRef": "4902a3ae03ed4ef9bb81a7f045dc01ab5ecec954", "commit": "8629c48ec8c6aec4f342c98d1bd550cb05f79198", "model": "opus" },
+    { "id": "T7", "status": "done", "revisionRounds": 0, "startRef": "8629c48ec8c6aec4f342c98d1bd550cb05f79198", "commit": "f756fd61648bdddabe945aee1412af0992029aae", "model": "opus" },
+    { "id": "T8", "status": "done", "revisionRounds": 0, "startRef": "f756fd61648bdddabe945aee1412af0992029aae", "commit": "bc7e9b4a2f01abc9e1fb7dc664455a27b4766592", "model": "opus" },
+    { "id": "T9", "status": "done", "revisionRounds": 0, "startRef": "bc7e9b4a2f01abc9e1fb7dc664455a27b4766592", "commit": "d799fcaf162c962a72f23acc7c30d006abac0dbf", "model": "opus" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Which of the four requested items (consent list and revoke; client deactivate and permanent delete; account deletion; a deploy-rising site version) does this session deliver?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "All four items in this session (Gate 1).",
+      "options": [
+        {
+          "summary": "All four items in this session",
+          "rationale": "One Standard session delivers every self-service control and the version, ready for external integration.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Items 1-3 now, item 4 (the version) to the backlog",
+          "rationale": "The version touches the CI/CD workflow, a separate surface from the user-facing controls.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Item 1 only, items 2-4 to the backlog",
+          "rationale": "Item 1 is the one an existing backlog row already specifies in full.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "taskId": "T3",
+      "question": "An automated security review of T7's commit f756fd6 flagged CSRF on the frozen POST /api/clients/{id}/deactivate and /reactivate (contract self-service.openapi.yaml): they take no body and the session cookie is SameSite=None (Program.cs:68), so a cross-site form or no-cors POST carries the cookie and runs; CORS (Program.cs:200-213) blocks only reading the response. T3, which builds the endpoints, is not yet dispatched. Fix now, or carry?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Fix the two endpoints: deactivate and reactivate require X-Requested-With: XMLHttpRequest (400 without it) and clientApi sends it; contract and T3 amended, clientApi.ts, clientApi.test.ts and consent.spec.ts moved into T9's owns (A1-A3); the same posture on POST /api/users/logout at base goes to the backlog at Gate 3.",
+      "options": [
+        {
+          "summary": "Fix now: the two new endpoints require an X-Requested-With: XMLHttpRequest header (400 without it) and clientApi sends it; amend the contract, T3's criteria, and move clientApi.ts into T9's owns; backlog row for the same posture on POST /api/users/logout at base",
+          "rationale": "A custom header cannot be sent cross-site without a CORS preflight, which AllowSpa refuses for other origins; T3 has not started, so the server half costs nothing extra, and T9 is still pending to carry the client half.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Web/Program.cs", "src/DMAuth.Client/src/api/clientApi.ts", "src/DMAuth.Web/Users/UserController.cs"] }
+        },
+        {
+          "summary": "Carry to the backlog as one row covering every bodyless cookie-authenticated POST (logout at base, deactivate, reactivate), fixed later with one API-wide mechanism",
+          "rationale": "The impact is a forced, reversible deactivation or reactivation of the victim's own client; permanent delete and consent revoke are DELETE (preflighted) and account delete needs a JSON body, so nothing destructive is reachable; one mechanism for the whole API is better than two endpoints guarded alone.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.Web/Clients/ClientController.cs", "src/DMAuth.Web/Users/UserController.cs"] }
+        },
+        {
+          "summary": "Fix API-wide now: a new task adds a global filter requiring X-Requested-With on every cookie-authenticated unsafe method and makes the shared apiClient send it",
+          "rationale": "Closes the class, logout included, in this session; adds a task owning src/DMAuth.Client/src/api/client.ts and Program.cs, which no task owns today, and touches every existing API integration test.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "taskId": "T3",
+      "question": "T3 criterion 18 names the test GetConsent_WhenClientInactive_Returns404NotFound, which does not exist; at 4902a3a GetConsentClientTests.cs:57 declares GetConsentClient_WhenClientInactive_Returns404NotFound, the one test the criterion's other locator (DELETE at lines 64-67) points to. Which test does criterion 18 govern?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Fix the criterion's name (user chose the recommended option): criterion 18 now names GetConsentClient_WhenClientInactive_Returns404NotFound and is judged as built; no code change (A4).",
+      "options": [
+        {
+          "summary": "Amend criterion 18 to name GetConsentClient_WhenClientInactive_Returns404NotFound and judge it as built",
+          "rationale": "The line anchor, the DELETE call and the file all point to that one test; no code change.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Integration/Auth/GetConsentClientTests.cs"] }
+        },
+        {
+          "summary": "Rename the test to GetConsent_WhenClientInactive_Returns404NotFound to match the criterion literally",
+          "rationale": "Meets the wording, but leaves it the only one of the file's six tests without the GetConsentClient_ prefix.",
+          "evidence": { "kind": "repo", "sources": ["tests/DMAuth.Tests.Integration/Auth/GetConsentClientTests.cs"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E2",
+      "artifact": "contracts/self-service.openapi.yaml",
+      "before": "deactivateClient and reactivateClient take no body and no required header; evaluation order 401, 400 validation, 404, 403, 409.",
+      "after": "Both require X-Requested-With: XMLHttpRequest (ordinal), else 400 {\"message\": \"The X-Requested-With header is missing or invalid.\"} after 401 and before validation; RequireXRequestedWithHeaderAttribute (T3) and the clientApi header (T9).",
+      "inFlight": ["T8"]
+    },
+    {
+      "id": "A2",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T3 owns 13 paths and 23 criteria; its deactivate/reactivate actions and GetConsentClientTests' deactivate call carry no header.",
+      "after": "T3 also owns src/DMAuth.Web/Common/Csrf/**; criterion 6 adds [RequireXRequestedWithHeader], criterion 18 sends the header, two new criteria specify the attribute and its two 400 tests with an injection, and the grep criterion covers Common/Csrf (25 criteria).",
+      "inFlight": ["T8"]
+    },
+    {
+      "id": "A3",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T9 owns 9 paths and 15 criteria; clientApi.ts, clientApi.test.ts and consent.spec.ts belong to T7 (done) and send no header.",
+      "after": "T9 also owns clientApi.ts, clientApi.test.ts and tests/e2e/consent.spec.ts; two new criteria make deactivateClient, reactivateClient and the e2e cleanup send X-Requested-With: XMLHttpRequest, with a red step, an injection and a .sir/ grep (17 criteria).",
+      "inFlight": ["T8"]
+    },
+    {
+      "id": "A4",
+      "escalation": "E3",
+      "artifact": "manifest.json",
+      "before": "T3 criterion 18 names the test GetConsent_WhenClientInactive_Returns404NotFound, which does not exist.",
+      "after": "T3 criterion 18 names GetConsentClient_WhenClientInactive_Returns404NotFound, the test at GetConsentClientTests.cs:57 at 4902a3a; nothing else in the criterion changes.",
+      "inFlight": ["T3"]
+    }
+  ],
+  "metrics": { "userInteractions": 5,"escalationsRaised": 3, "reviewRounds": 2 }
+}

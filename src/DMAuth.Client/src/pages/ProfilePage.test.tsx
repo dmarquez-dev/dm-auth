@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ProfilePage } from './ProfilePage'
 import { renderWithProviders } from '../test/renderWithProviders'
@@ -11,6 +11,7 @@ vi.mock('../api/userApi', () => ({
     getProfile: vi.fn(),
     updateProfile: vi.fn(),
     changePassword: vi.fn(),
+    deleteAccount: vi.fn(),
   },
 }))
 
@@ -152,5 +153,148 @@ describe('ProfilePage — change password', () => {
     await user.click(screen.getByRole('button', { name: /change password/i }))
 
     expect(await screen.findByText('Passwords do not match')).toBeVisible()
+  })
+})
+
+// Replaces window.location with a plain object, so assigning href records the target
+// instead of asking jsdom to navigate.
+const stubLocation = () => {
+  vi.stubGlobal('location', {
+    origin: window.location.origin,
+    pathname: '/profile',
+    search: '',
+    href: `${window.location.origin}/profile`,
+  })
+}
+
+// Opens the Danger zone's confirmation form and returns queries scoped to that section,
+// where "Current password" names the deletion form's input, not the change-password one.
+const openDeleteForm = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: 'Delete account' }))
+  return within(screen.getByRole('region', { name: 'Danger zone' }))
+}
+
+describe('ProfilePage — delete account', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('enables Delete my account only once the typed email matches exactly, in the same letter case, and a password is entered', async () => {
+    const user = userEvent.setup()
+    setup()
+    const dangerZone = await openDeleteForm(user)
+    const submit = dangerZone.getByRole('button', { name: 'Delete my account' })
+
+    expect(submit).toBeDisabled()
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+    expect(submit).toBeDisabled()
+
+    const confirmEmail = dangerZone.getByLabelText('Type your email to confirm')
+    await user.type(confirmEmail, 'ALICE@TEST.COM')
+    expect(submit).toBeDisabled()
+
+    await user.clear(confirmEmail)
+    await user.type(confirmEmail, 'alice@test.com')
+    expect(submit).toBeEnabled()
+  })
+
+  it.each([' alice@test.com', 'alice@test.com '])(
+    'keeps Delete my account disabled when the typed email is %j, which differs only by a space',
+    async (typedEmail) => {
+      const user = userEvent.setup()
+      setup()
+      const dangerZone = await openDeleteForm(user)
+
+      await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+      await user.type(dangerZone.getByLabelText('Type your email to confirm'), typedEmail)
+
+      expect(dangerZone.getByRole('button', { name: 'Delete my account' })).toBeDisabled()
+    }
+  )
+
+  it('keeps Delete my account disabled when the email matches but no password is entered', async () => {
+    const user = userEvent.setup()
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+
+    expect(dangerZone.getByRole('button', { name: 'Delete my account' })).toBeDisabled()
+  })
+
+  it('sends only the current password to userApi.deleteAccount when submitted', async () => {
+    const user = userEvent.setup()
+    stubLocation()
+    vi.mocked(userApi.deleteAccount).mockResolvedValueOnce({ data: undefined } as never)
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+    await user.click(dangerZone.getByRole('button', { name: 'Delete my account' }))
+
+    await waitFor(() => expect(userApi.deleteAccount).toHaveBeenCalledTimes(1))
+    expect(userApi.deleteAccount).toHaveBeenCalledWith({ currentPassword: 'Secret1!' })
+  })
+
+  it('disables Delete my account while the deletion request is in flight', async () => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.deleteAccount).mockReturnValueOnce(new Promise(() => {}))
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+    const submit = dangerZone.getByRole('button', { name: 'Delete my account' })
+    expect(submit).toBeEnabled()
+    await user.click(submit)
+
+    await waitFor(() => expect(userApi.deleteAccount).toHaveBeenCalledTimes(1))
+    expect(submit).toBeDisabled()
+  })
+
+  it('shows the API message in an alert and keeps the user on the page when deletion is rejected', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Bad Request'), {
+      isAxiosError: true,
+      response: { status: 400, data: { message: 'Current password is incorrect.' } },
+    })
+    vi.mocked(userApi.deleteAccount).mockRejectedValueOnce(error)
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'WrongPass1!')
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+    await user.click(dangerZone.getByRole('button', { name: 'Delete my account' }))
+
+    expect(await dangerZone.findByRole('alert')).toHaveTextContent('Current password is incorrect.')
+    expect(screen.getByRole('heading', { name: 'Danger zone' })).toBeVisible()
+  })
+
+  it('shows "Failed to delete your account." in an alert when the rejection carries no message', async () => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.deleteAccount).mockRejectedValueOnce(new Error('Network error'))
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+    await user.click(dangerZone.getByRole('button', { name: 'Delete my account' }))
+
+    expect(await dangerZone.findByRole('alert')).toHaveTextContent('Failed to delete your account.')
+  })
+
+  it('sends the browser to /login after a successful deletion', async () => {
+    const user = userEvent.setup()
+    stubLocation()
+    vi.mocked(userApi.deleteAccount).mockResolvedValueOnce({ data: undefined } as never)
+    setup()
+    const dangerZone = await openDeleteForm(user)
+
+    await user.type(dangerZone.getByLabelText('Current password'), 'Secret1!')
+    await user.type(dangerZone.getByLabelText('Type your email to confirm'), 'alice@test.com')
+    await user.click(dangerZone.getByRole('button', { name: 'Delete my account' }))
+
+    await waitFor(() => expect(window.location.href).toBe('/login'))
   })
 })

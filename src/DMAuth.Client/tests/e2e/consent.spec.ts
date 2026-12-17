@@ -33,6 +33,8 @@ test.describe('Consent page', () => {
   })
 
   test.afterAll(async ({ request }) => {
+    // The API deletes only an inactive client, so deactivate it first
+    await request.post(`/api/clients/${clientId}/deactivate`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
     await request.delete(`/api/clients/${clientId}`)
   })
 

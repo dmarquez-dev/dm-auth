@@ -34,4 +34,13 @@ describe('userApi', () => {
       { currentPassword: 'Old1!', newPassword: 'New1!' }
     )
   })
+
+  it('deleteAccount() POSTs to /api/users/me/delete with the current password', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
+    await userApi.deleteAccount({ currentPassword: 'Old1!' })
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/api/users/me/delete',
+      { currentPassword: 'Old1!' }
+    )
+  })
 })

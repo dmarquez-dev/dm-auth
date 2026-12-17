@@ -21,4 +21,14 @@ public sealed class ConsentRepository(
 				consent =>
 					consent.UserId == userId && consent.ClientId == clientId,
 				cancellationToken);
+
+	/// <inheritdoc />
+	public async Task<List<Consent>> FindByUserIdAsync(
+		Guid userId,
+		CancellationToken cancellationToken) =>
+		await DbContext.Consents
+			.AsNoTracking()
+			.Where(consent =>
+				consent.UserId == userId)
+			.ToListAsync(cancellationToken);
 }

@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { Suspense } from 'react'
 import { useAuth } from '../auth/useAuth'
+import { AppVersion } from './AppVersion'
 
 function ContentLoader() {
   return (
@@ -50,6 +51,20 @@ export function AppLayout() {
           </li>
           <li>
             <NavLink
+              to="/connected-apps"
+              className={({ isActive }) =>
+                `block rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                }`
+              }
+            >
+              Connected apps
+            </NavLink>
+          </li>
+          <li>
+            <NavLink
               to="/profile"
               className={({ isActive }) =>
                 `block rounded-md px-3 py-2 text-sm font-medium transition-colors ${
@@ -71,6 +86,9 @@ export function AppLayout() {
           >
             Sign out
           </button>
+          <div className="mt-2 px-3">
+            <AppVersion />
+          </div>
         </div>
       </nav>
       <main className="flex-1 overflow-y-auto p-8">

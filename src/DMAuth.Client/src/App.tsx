@@ -12,6 +12,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ defaul
 const ClientsPage = lazy(() => import('./pages/ClientsPage').then(m => ({ default: m.ClientsPage })))
 const ClientCreatePage = lazy(() => import('./pages/ClientCreatePage').then(m => ({ default: m.ClientCreatePage })))
 const ClientDetailPage = lazy(() => import('./pages/ClientDetailPage').then(m => ({ default: m.ClientDetailPage })))
+const ConnectedAppsPage = lazy(() => import('./pages/ConnectedAppsPage').then(m => ({ default: m.ConnectedAppsPage })))
 
 const PageFallback = (
   <div className="flex min-h-screen items-center justify-center">
@@ -44,6 +45,7 @@ export function App() {
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/clients/new" element={<ClientCreatePage />} />
             <Route path="/clients/:id" element={<ClientDetailPage />} />
+            <Route path="/connected-apps" element={<ConnectedAppsPage />} />
           </Route>
         </Routes>
       </Suspense>

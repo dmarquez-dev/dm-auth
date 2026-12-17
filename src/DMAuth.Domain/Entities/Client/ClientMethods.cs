@@ -45,4 +45,20 @@ public partial class Client
 		IsActive = false;
 		UpdatedAt = DateTimeOffset.UtcNow;
 	}
+
+	/// <summary>
+	///		Reactivates the client, allowing it to initiate OAuth 2.0 flows again.
+	/// </summary>
+	/// <exception cref="DomainException">
+	///		Thrown when the client is already active.
+	/// </exception>
+	public void Reactivate()
+	{
+		DomainException.ThrowIf(
+			IsActive,
+			"Client is already active.");
+
+		IsActive = true;
+		UpdatedAt = DateTimeOffset.UtcNow;
+	}
 }

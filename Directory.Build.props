@@ -4,4 +4,19 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <!--
+    The build version is MAJOR.MINOR.PATCH. MAJOR.MINOR is declared here, in DmAuthMajorMinorVersion,
+    and nowhere else: bump it by changing that value in a pull request. A build that is given no
+    version reads $(DmAuthMajorMinorVersion).0-dev, that is 1.0.0-dev. The CI/CD workflow computes
+    MAJOR.MINOR.PATCH+<7-character commit sha> with .github/scripts/compute-version.mjs and passes it
+    to dotnet publish as InformationalVersion.
+    IncludeSourceRevisionInInformationalVersion is false because the .NET SDK otherwise appends
+    +<source revision> to InformationalVersion (or .<source revision> when the value already holds
+    a +), so neither 1.0.0-dev nor the value the workflow passes would reach the assembly unchanged.
+  -->
+  <PropertyGroup>
+    <DmAuthMajorMinorVersion>1.0</DmAuthMajorMinorVersion>
+    <Version>$(DmAuthMajorMinorVersion).0-dev</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
 </Project>

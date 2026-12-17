@@ -4,10 +4,11 @@ using MediatR;
 namespace DMAuth.Application.Features.Clients.Delete;
 
 /// <summary>
-///		Command to deactivate a client registration, preventing it from initiating further OAuth 2.0 flows.
+///		Command to permanently delete an inactive client registration. An active client must be
+///		deactivated first.
 /// </summary>
 /// <param name="ClientId">
-///		The identifier of the client to deactivate.
+///		The identifier of the client to delete.
 /// </param>
 /// <param name="RequestingUserId">
 ///		The identifier of the user making the request, used to enforce owner-only access.

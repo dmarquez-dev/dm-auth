@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
@@ -37,6 +37,7 @@ const setup = () =>
 
 describe('AppLayout', () => {
   beforeEach(() => { vi.clearAllMocks() })
+  afterEach(() => { vi.unstubAllEnvs() })
 
   it('renders the DM Auth brand name', () => {
     setup()
@@ -48,6 +49,17 @@ describe('AppLayout', () => {
     expect(screen.getByRole('link', { name: /dashboard/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /clients/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /profile/i })).toBeInTheDocument()
+  })
+
+  it('renders a Connected apps nav link that points to /connected-apps', () => {
+    setup()
+    expect(screen.getByRole('link', { name: 'Connected apps' })).toHaveAttribute('href', '/connected-apps')
+  })
+
+  it('shows the fallback app version in the sidebar when no build version is set', () => {
+    vi.stubEnv('VITE_APP_VERSION', '')
+    setup()
+    expect(screen.getByText('Version 1.0.0-dev')).toBeInTheDocument()
   })
 
   it('shows the authenticated user email in the sidebar', () => {
