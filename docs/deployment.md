@@ -508,7 +508,7 @@ One workflow, `CI/CD` (`.github/workflows/ci-cd.yml`), tests every pull request 
 **What triggers it.**
 
 - **A pull request into `main`** runs only the `Build and Test` job of `CI/CD`. `Compute the version` and the four package and deploy jobs are skipped, because a pull request runs on `refs/pull/<number>/merge`, not on `refs/heads/main`. No job a pull request runs signs in to Azure or reads a secret or `VITE_API_BASE_URL`, so a pull request cannot deploy, and missing `production` secrets or an empty `VITE_API_BASE_URL` cannot fail it. `Build and Test` is the check the ruleset of step 15.6 requires before a pull request merges.
-- **A push to `main`**, that is a merged pull request, runs `Build and Test` once and then the package and deploy jobs: `Package the API` then `Deploy the API to vm-shared`, and `Package the SPA` then `Deploy the SPA to vm-shared`. Nothing deploys unless `Build and Test` passed: when it fails, all four package and deploy jobs are skipped.
+- **A push to `main`**, that is a merged pull request, runs `Build and Test` once and `Compute the version` beside it, and then, once both passed, the package and deploy jobs: `Package the API` then `Deploy the API to vm-shared`, and `Package the SPA` then `Deploy the SPA to vm-shared`. Nothing deploys unless `Build and Test` passed: when it fails, all four package and deploy jobs are skipped. A failed `Compute the version` likewise skips both package jobs, and so both deploys.
 - **A run started by hand** (`workflow_dispatch`): see **Start a run by hand** below.
 
 **The API and the SPA deploy independently.** They package and deploy in separate jobs, so a failed SPA package, for example at the step `Check the API origin against apiHostName` with an empty or wrong `VITE_API_BASE_URL`, does not stop the API deploy: `Deploy the API to vm-shared` still runs, `Deploy the SPA to vm-shared` is skipped, and the run is red. The reverse holds too: a failed `Package the API` does not stop the SPA deploy.
@@ -535,7 +535,7 @@ A lifecycle rule deletes each staged package and migrations script 7 days after 
 gh workflow run ci-cd.yml --ref main
 ```
 
-A run started by hand on `main` runs `Build and Test` and then redeploys both the API and the SPA: there is no way to start one target alone. A run started by hand on a branch other than `main` runs only `Build and Test` and skips the package and deploy jobs.
+A run started by hand on `main` runs `Build and Test` and `Compute the version` and then redeploys both the API and the SPA: there is no way to start one target alone. A run started by hand on a branch other than `main` runs only `Build and Test` and skips the package and deploy jobs.
 
 **Read a failed deploy.** The log of the step `Check the deploy script's outcome` shows the script's output. To read it yourself:
 
@@ -574,7 +574,7 @@ Local and other unstamped builds (`dotnet build`, `dotnet run`, `dotnet publish`
 
 ## 13. Deploy the SPA with the CI/CD workflow
 
-The SPA is packaged and deployed by two jobs of the same workflow `CI/CD` (`.github/workflows/ci-cd.yml`), `Package the SPA` and `Deploy the SPA to vm-shared`, on the same triggers as the API's jobs (step 12): after `Build and Test` passes, on a push to `main` or a run started by hand on `main`. `Deploy the SPA to vm-shared` has the same sign-in, staging and outcome check as `Deploy the API to vm-shared`, its own concurrency group `deploy-spa` with `cancel-in-progress: false` (so an SPA deploy never cancels a waiting API deploy), and the Run Command `deploy-dmauth-spa`. Before the first deploy, set up GitHub (step 15).
+The SPA is packaged and deployed by two jobs of the same workflow `CI/CD` (`.github/workflows/ci-cd.yml`), `Package the SPA` and `Deploy the SPA to vm-shared`, on the same triggers as the API's jobs (step 12): after `Build and Test` and `Compute the version` pass, on a push to `main` or a run started by hand on `main`. `Deploy the SPA to vm-shared` has the same sign-in, staging and outcome check as `Deploy the API to vm-shared`, its own concurrency group `deploy-spa` with `cancel-in-progress: false` (so an SPA deploy never cancels a waiting API deploy), and the Run Command `deploy-dmauth-spa`. Before the first deploy, set up GitHub (step 15).
 
 The SPA's jobs and the API's jobs are separate: a failure in `Package the SPA` or `Deploy the SPA to vm-shared` does not stop `Deploy the API to vm-shared`, and a failure in the API's jobs does not stop the SPA deploy (step 12).
 
