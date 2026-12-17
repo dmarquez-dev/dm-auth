@@ -20,6 +20,8 @@ public sealed class ExceptionHandlingMiddleware(
 	/// <summary>
 	///		Invokes the middleware, catching and mapping any exceptions thrown
 	///		by downstream pipeline components.
+	///		An exception thrown after the response has started is logged and rethrown,
+	///		because its status code and headers can no longer be changed.
 	/// </summary>
 	/// <param name="context">
 	///		The current HTTP context.
@@ -29,6 +31,18 @@ public sealed class ExceptionHandlingMiddleware(
 		try
 		{
 			await next(context);
+		}
+		catch (Exception ex) when (context.Response.HasStarted)
+		{
+			// The status code and headers are already sent, so no error response can be written.
+			// Log the original exception and rethrow it so the server aborts the response.
+			logger.LogError(
+				ex,
+				"Unhandled exception on {Method} {Path} after the response started; rethrowing.",
+				context.Request.Method,
+				context.Request.Path);
+
+			throw;
 		}
 		catch (ValidationException ex)
 		{
