@@ -1,0 +1,54 @@
+# Publishes the DMAuth.AspNetCore package to nuget.org when a release tag aspnetcore-v<version> is
+# pushed, and on nothing else: no pull request, branch push or start by hand runs it. <version> is the
+# Version property of src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj, and the run is refused before it
+# builds anything when the pushed tag names any other version (.github/scripts/check-package-tag.mjs).
+# It then builds and tests src/DM-Auth.sln in Release, packs the package and pushes it with the API key
+# held in the repository secret NUGET_API_KEY, which reaches only the push step, through its env.
+# The CI/CD workflow does not run for a tag push, so a release tag never starts a package or deploy job.
+
+name: Publish DMAuth.AspNetCore
+
+on:
+  push:
+    tags:
+      - 'aspnetcore-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish DMAuth.AspNetCore to nuget.org
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # Each assignment is a statement of its own, so the step stops when dotnet or the script fails.
+      # DOTNET_NOLOGO keeps the first-run banner out of the version dotnet msbuild prints.
+      - name: Check the tag against the package version
+        env:
+          DOTNET_NOLOGO: 'true'
+        run: |
+          package_version="$(dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version)"
+          node .github/scripts/check-package-tag.mjs "$GITHUB_REF_NAME" "$package_version"
+
+      - name: Build with dotnet
+        run: dotnet build src/DM-Auth.sln -c Release
+
+      - name: Test with dotnet
+        run: dotnet test src/DM-Auth.sln -c Release --no-build
+
+      - name: Pack DMAuth.AspNetCore
+        run: dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o "$RUNNER_TEMP/aspnetcore-package"
+
+      - name: Push the package to nuget.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "$RUNNER_TEMP/aspnetcore-package/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

@@ -46,6 +46,11 @@ jobs:
       - name: Test with dotnet
         run: dotnet test src/DM-Auth.sln -c Release --no-build
 
+      # Packs DMAuth.AspNetCore on every run, so a change that breaks packing fails the pull request
+      # rather than the release; the publish workflow packs it the same way.
+      - name: Pack DMAuth.AspNetCore
+        run: dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o "$RUNNER_TEMP/aspnetcore-package"
+
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
