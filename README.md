@@ -312,7 +312,7 @@ dotnet add package DMAuth.AspNetCore
 
 ### Configure
 
-Register the package in `Program.cs`, binding `Authority`, `ClientId` and `ClientSecret` from configuration:
+Register the package in `Program.cs`, binding `Authority`, `ClientId` and `ClientSecret` from configuration, and register authorization beside it:
 
 ```csharp
 builder.Services.AddDmAuth(options =>
@@ -321,7 +321,10 @@ builder.Services.AddDmAuth(options =>
 	options.ClientId = builder.Configuration["DmAuth:ClientId"];
 	options.ClientSecret = builder.Configuration["DmAuth:ClientSecret"];
 });
+builder.Services.AddAuthorization();
 ```
+
+`AddDmAuth` registers authentication only: no authorization services, no authorization policy, no fallback policy and no CORS policy. An app that calls `app.UseAuthorization()` or `RequireAuthorization()` needs `builder.Services.AddAuthorization()` as well, as above.
 
 Non-secret values go in `appsettings.json`; the secret stays `null` there and in every `appsettings.{Environment}.json`:
 
@@ -357,7 +360,7 @@ app.MapDmAuthEndpoints();
 
 Both allow anonymous access, so an app's fallback authorization policy cannot turn them into challenges:
 
-- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`) or `/\host`, goes to `/`.
+- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
 - `POST /auth/logout` signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session. Because it answers 204, call it from script and reload the page: a plain form post leaves the page unchanged.
 
 An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out and `false` when the request has no session:
