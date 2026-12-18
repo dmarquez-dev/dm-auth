@@ -1,0 +1,166 @@
+{
+  "session": "20261218-0016-dotnet-client-package",
+  "track": "standard",
+  "baseBranch": "main",
+  "createdAt": "2026-12-18T00:57:57Z",
+  "contracts": [
+    "contracts/C1-package-api.md",
+    "contracts/C2-client-app-test-harness.md",
+    "contracts/C3-package-release.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "DMAuth.AspNetCore core: project and metadata, AddDmAuth, session refresh, IDmAuthSignOut, and the client-app test harness",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj",
+        "src/DMAuth.AspNetCore/README.md",
+        "src/DMAuth.AspNetCore/DmAuthOptions.cs",
+        "src/DMAuth.AspNetCore/DmAuthDefaults.cs",
+        "src/DMAuth.AspNetCore/DmAuthServiceCollectionExtensions.cs",
+        "src/DMAuth.AspNetCore/IDmAuthSignOut.cs",
+        "src/DMAuth.AspNetCore/Internal/**",
+        "tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj",
+        "tests/DMAuth.Tests.Integration/AspNetCore/*.cs",
+        "tests/DMAuth.Tests.Integration/AspNetCore/Common/**"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "1. Project identity (DoD1). `dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:TargetFramework -getProperty:PackageId -getProperty:RootNamespace -getProperty:Version` prints a JSON `Properties` object holding `TargetFramework` `net10.0`, `PackageId` `DMAuth.AspNetCore`, `RootNamespace` `DMAuth.AspNetCore` and `Version` `0.1.0`. (Measured at spec on a scratch project under a copy of this repository's `Directory.Build.props`: a project-file `<Version>0.1.0</Version>` prints `0.1.0` over the props file's `$(DmAuthMajorMinorVersion).0-dev`.)",
+        "2. Pack is clean (DoD2). After `dotnet build src/DM-Auth.sln -c Release`, `dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build` prints `Successfully created package` for `src/DMAuth.AspNetCore/bin/Release/DMAuth.AspNetCore.0.1.0.nupkg` and prints no line containing `warning`.",
+        "3. Package metadata (DoD2). `unzip -p src/DMAuth.AspNetCore/bin/Release/DMAuth.AspNetCore.0.1.0.nupkg DMAuth.AspNetCore.nuspec` prints a nuspec with non-empty `<description>` and `<authors>`, `<repository type=\"git\" url=\"https://github.com/dmarquez-dev/dm-auth\" />` (the origin in this repository's `.git/config`, without `.git`) and `<readme>README.md</readme>`; `unzip -l` on the same file lists `README.md` at the archive root (packed from `src/DMAuth.AspNetCore/README.md`).",
+        "4. Dependencies (DoD2). In the nuspec criterion 3 prints, `grep -c '<dependency '` prints 1 and that dependency is `id=\"Microsoft.AspNetCore.Authentication.OpenIdConnect\" version=\"10.0.3\"`, and `grep -c '<frameworkReference '` prints 1, naming `Microsoft.AspNetCore.App`. The csproj's `PackageReference` carries the literal `Version=\"10.0.3\"`, with no wildcard and no range. (Why 10.0.3, measured at spec: OIDC 10.0.15 and 10.0.16 depend on `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.19.2, whose `Microsoft.IdentityModel.Tokens` 8.19.2 pulls `Microsoft.Bcl.Cryptography` 10.0.2, which `dotnet restore` reports as NU1903 high severity, GHSA-jhxf-6qff-p2jg; OIDC 10.0.3 depends on 8.0.1, pulls no `Microsoft.Bcl.Cryptography`, matches `DMAuth.Web`'s `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.3, and `dotnet list package --include-transitive --vulnerable` reports no vulnerable package.)",
+        "5. No license metadata (E2: the package declares no license, matching a repository with no LICENSE file). `grep -c 'PackageLicenseExpression' src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` prints 0, `grep -c 'PackageLicenseFile' src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` prints 0, and `grep -c '<license'` over the nuspec criterion 3 prints prints 0. Control: `grep -c '<readme>'` over the same nuspec prints 1. Every package property sits in one `PropertyGroup` of the csproj, so a license added by a later version is one element in that group.",
+        "6. XML documentation (C# style discipline, XML documentation comments: every public type, member and parameter has one). The csproj sets `<GenerateDocumentationFile>true</GenerateDocumentationFile>`, and `dotnet build src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-incremental` prints `0 Warning(s)`, so no public member lacks a comment (CS1591). Shown able to fail: with one public member's `<summary>` deleted, the same command prints a CS1591 warning (reverted, revert read back).",
+        "7. OIDC options (DoD3). Test `AddDmAuth_WithValidOptions_ConfiguresOpenIdConnectOptions` resolves `IOptionsMonitor<OpenIdConnectOptions>.Get(OpenIdConnectDefaults.AuthenticationScheme)` from a provider built after `AddDmAuth` and asserts: `Authority`, `ClientId` and `ClientSecret` equal the input; `SignInScheme` `Cookies`; `ResponseType` `code`; `ResponseMode` `query`; `UsePkce` true; `SaveTokens` true; `MapInboundClaims` false; `GetClaimsFromUserInfoEndpoint` false; `TokenValidationParameters.NameClaimType` `name`; and `Scope` equivalent to exactly `openid`, `profile`, `email`, `offline_access`.",
+        "8. Schemes (DoD3). Test `AddDmAuth_WithValidOptions_SetsCookieDefaultAndOpenIdConnectChallengeSchemes` asserts `IAuthenticationSchemeProvider.GetDefaultAuthenticateSchemeAsync()` names `Cookies` and `GetDefaultChallengeSchemeAsync()` names `OpenIdConnect`.",
+        "9. Cookies (C1 O3). Test `AddDmAuth_WithValidOptions_ConfiguresLaxHttpOnlyCookies` asserts the `Cookies` scheme's cookie has name `DmAuthDefaults.SessionCookieName` (`DMAuth.AspNetCore.Session`), `HttpOnly` true, `SameSite` `Lax` and `SecurePolicy` `SameAsRequest`, and the OIDC `CorrelationCookie` and `NonceCookie` have `HttpOnly` true, `SameSite` `Lax` and `SecurePolicy` `SameAsRequest`.",
+        "10. Backchannel timeout (DoD3). Test `AddDmAuth_WithValidOptions_UsesTenSecondBackchannelTimeout` asserts the resolved OIDC options' `Backchannel.Timeout` is 10 seconds. That the backchannel is the named client `DmAuthDefaults.HttpClientName` is shown by criterion 13, whose sign-in reaches DM Auth only through the primary handler the harness gives that name (C2 O2).",
+        "11. Missing settings fail at startup (DoD4). Theory `AddDmAuth_WithMissingSetting_ThrowsInvalidOperationExceptionNamingSetting` covers each of `Authority`, `ClientId` and `ClientSecret` set to `null`, `\"\"` and `\"   \"` with the other two valid (9 cases) and asserts the `AddDmAuth` call itself throws `InvalidOperationException` whose message contains that property's name.",
+        "12. Non-https authority fails at startup (C1 O3). Theory `AddDmAuth_WithNonHttpsAuthority_ThrowsInvalidOperationExceptionNamingAuthority` covers `http://dmauth.example`, `/relative/path`, `file:///relative/path` and `not a uri` (4 cases; `Uri.TryCreate` parses a rooted path such as `/relative/path` as a `file:` URI on Linux, where the `Build and Test` job runs, so the `file:` case exercises that parse on every OS — `src/DMAuth.Domain/Policies/RedirectUriPolicy.cs` guards the same parse) and asserts `AddDmAuth` throws `InvalidOperationException` whose message contains `Authority` and does not contain the configured `ClientSecret` value.",
+        "13. Sign-in end to end (DoD5). Test `SignIn_ThroughDmAuth_AuthenticatesUserWithSubAndName` uses the C2 harness: `SignInAsync` on an app path requiring authorization drives the challenge, DM Auth's login, its consent with the antiforgery field, and the `/signin-oidc` callback against the `IntegrationTestFactory` host in-process; then a `GET` through `Browser` to an app endpoint requiring authorization answers 200 and reports a `sub` claim equal to `Account.UserId` and an `Identity.Name` equal to `Account.DisplayName`.",
+        "14. Tokens saved (DoD5). Test `SignIn_ThroughDmAuth_SavesAccessRefreshAndIdTokens` asserts that after sign-in, `HttpContext.GetTokenAsync` in an app endpoint returns non-empty `access_token`, `refresh_token` and `id_token`, and an `expires_at` that parses as a round-trip date.",
+        "15. client_secret_post and PKCE on the wire (DoD3; handler behaviour, not `OpenIdConnectOptions` values, since the 10.0.3 options type has no client-authentication-method property and `UsePkce` is a boolean, measured at spec by reflection). Test `SignIn_ThroughDmAuth_ExchangesCodeWithClientSecretPost` asserts the backchannel `POST` to `/connect/token` with `grant_type=authorization_code` carried form fields `client_id`, `client_secret` and `code_verifier`, and no `Authorization` header, and that the challenge's `302` `Location` to `/connect/authorize` carried the query parameters `code_challenge_method=S256` and a non-empty `code_challenge`.",
+        "16. Refresh on expiry (DoD6). Test `AuthenticatedRequest_WhenAccessTokenExpired_RefreshesAndStaysAuthenticated` signs in, moves the harness clock past the saved `expires_at`, and asserts that a request to an endpoint requiring authorization answers 200 and that the backchannel recorded exactly one `POST` to `/connect/token` with `grant_type=refresh_token`, carrying `client_id` and `client_secret` and no `Authorization` header.",
+        "17. Rotated tokens saved (DoD6). Test `AuthenticatedRequest_WhenAccessTokenExpired_SavesRotatedTokensAndExpiry` asserts that after the refreshing request the saved `refresh_token` and `access_token` each differ from their pre-refresh values, and `expires_at` equals the harness clock's now plus 900 seconds (the test host's `AccessTokenExpiryMinutes` 15 at `tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs:109`, converted to seconds at `src/DMAuth.Infrastructure/Services/TokenService.cs:35-36` and answered as the refresh response's `expires_in` at `src/DMAuth.Application/Features/Auth/RotateToken/RotateTokenHandler.cs:154`).",
+        "18. Cookie reissued (DoD6). Test `AuthenticatedRequest_AfterRefresh_DoesNotRefreshAgain` asserts that a second request requiring authorization after the refresh, at the same harness clock, answers 200 and adds no `refresh_token` request to the backchannel. Demonstrated by injecting a refresh path that leaves `ShouldRenew` false, under which the second request refreshes again.",
+        "19. No refresh before expiry (control for 16 to 18). Test `AuthenticatedRequest_WhenAccessTokenNotExpired_DoesNotRefresh` asserts that a request requiring authorization with the harness clock before `expires_at` answers 200 and the backchannel recorded no `refresh_token` request.",
+        "20. Failed refresh signs the user out (DoD7). Test `AuthenticatedRequest_WhenRefreshTokenRevoked_IsUnauthenticated` revokes the saved refresh token at DM Auth (`POST /connect/revoke` with `token`, `client_id` and `client_secret`, answered 200), moves the clock past `expires_at`, and asserts an anonymous app endpoint reports `User.Identity.IsAuthenticated` false.",
+        "21. Failed refresh deletes the cookie (DoD7). Test `AuthenticatedRequest_WhenRefreshTokenRevoked_DeletesSessionCookie` asserts that same response carries a `Set-Cookie` for `DmAuthDefaults.SessionCookieName` whose expiry is in the past, and that the next request through `Browser` carries no session cookie.",
+        "22. Sign-out ends the session (DoD8). Test `SignOutAsync_WhenSignedIn_DeletesSessionCookieAndReturnsTrue` calls `IDmAuthSignOut.SignOutAsync`, received as a minimal-API handler parameter, from an app endpoint and asserts it returned true, the response deletes `DmAuthDefaults.SessionCookieName`, and the next request is unauthenticated.",
+        "23. Revocation with the client's credentials (DoD8). Test `SignOutAsync_WhenSignedIn_RevokesRefreshToken` asserts that after sign-out the refresh token saved before it, posted by the test to DM Auth's `/connect/token` with `grant_type=refresh_token` and the account's `client_id` and `client_secret`, is answered 400 with `error` `invalid_grant`. Demonstrated by injecting DM Fitness's defect, the revocation form without `client_id` and `client_secret` (dm-fitness `DmAuthTokenClient.cs:136-139` at 62cb5a5), which DM Auth answers `invalid_client` without revoking (`src/DMAuth.Application/Features/Auth/RevokeToken/RevokeTokenHandler.cs:51-55`), under which that post-sign-out refresh answers 200.",
+        "24. Refused revocation still signs out (DoD8). Test `SignOutAsync_WhenRevocationRefused_StillSignsOut` makes the harness answer the `/connect/revoke` request with 503 and asserts `SignOutAsync` returns true without throwing and the response deletes the session cookie.",
+        "25. Unreachable revocation still signs out (C1 O4). Test `SignOutAsync_WhenRevocationUnreachable_StillSignsOut` makes the `/connect/revoke` request throw `HttpRequestException` and asserts `SignOutAsync` returns true without throwing and the response deletes the session cookie.",
+        "26. No secret in a log (backend discipline, Logging: never log a secret or a credential). Test `SignOutAsync_WhenRevocationRefused_LogsWarningWithoutSecrets` captures the client-app host's log entries and asserts at least one `Warning` entry from a `DMAuth.AspNetCore` category, and that no entry's formatted message or exception text contains the account's `ClientSecret` or the refresh token.",
+        "27. Nobody signed in (C1 O4). Test `SignOutAsync_WhenNotSignedIn_ReturnsFalseWithoutCallingDmAuth` asserts `SignOutAsync` returns false and the backchannel recorded no request.",
+        "28. Named client only (backend discipline, HTTP clients: never construct `HttpClient` directly). `grep -rn 'new HttpClient(' src/DMAuth.AspNetCore` prints nothing; control: `grep -rn 'CreateClient(' src/DMAuth.AspNetCore` prints at least one line.",
+        "29. Cancellation (.NET discipline, Async and cancellation: every async method accepts a `CancellationToken` and passes it to every awaited call). Every `async` method declared under `src/DMAuth.AspNetCore` takes a `CancellationToken` and passes it to each awaited call that accepts one, except an override whose signature the framework fixes (such as `CookieAuthenticationEvents.ValidatePrincipal`), which passes `HttpContext.RequestAborted` instead.",
+        "30. Own tests pass. After `dotnet build src/DM-Auth.sln -c Release`, a single run of `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj -c Release --no-build --filter \"FullyQualifiedName~DMAuth.Tests.Integration.AspNetCore\"` reports 0 failed and at least 33 tests (the 20 facts and the 13 theory cases criteria 7 to 27 and 31 name). A failure in that run is reported as found, not re-run away.",
+        "31. No app policy registered (C1 O3: it registers no authorization policy, no fallback policy and no CORS policy). Test `AddDmAuth_WithValidOptions_RegistersNoFallbackPolicyOrCors` builds a provider from a service collection holding only `AddDmAuth` with valid options and asserts `IOptions<AuthorizationOptions>.Value.FallbackPolicy` is null and that the service collection holds no descriptor whose `ServiceType` is `ICorsService`."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "DMAuth.AspNetCore opt-in login and logout endpoints (MapDmAuthEndpoints)",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.AspNetCore/DmAuthEndpointRouteBuilderExtensions.cs",
+        "src/DMAuth.AspNetCore/Endpoints/**",
+        "tests/DMAuth.Tests.Integration/AspNetCore/Endpoints/**"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "1. Login challenges when signed out (DoD9). Test `Login_WhenSignedOut_ChallengesDmAuth` maps `MapDmAuthEndpoints()` in the C2 harness and asserts `GET https://app.test/auth/login` through `Browser` answers 302 with a `Location` starting `https://test.dmauth.local/connect/authorize?`.",
+        "2. Local return URL honoured after sign-in (DoD9). Test `Login_WithLocalReturnUrl_RedirectsThereAfterSignIn` asserts `SignInAsync(\"/auth/login?returnUrl=%2Fdashboard%3Ftab%3D1\")` returns 302 with `Location` `/dashboard?tab=1`.",
+        "3. Non-local return URL replaced after sign-in (DoD9). Test `Login_WithNonLocalReturnUrl_RedirectsToRootAfterSignIn` asserts `SignInAsync(\"/auth/login?returnUrl=https%3A%2F%2Fevil.example%2F\")` returns 302 with `Location` `/`. Demonstrated by injecting a resolver that returns any non-empty return URL unchanged.",
+        "4. Signed in: redirect at once (DoD9). Theory `Login_WhenSignedInWithLocalReturnUrl_RedirectsThere` signs in, then asserts `GET /auth/login?returnUrl=<u>` answers 302 with `Location` `<u>` for `<u>` = `/`, `/dashboard` and `/a/b?c=d` (3 cases, each URL-encoded into the query).",
+        "5. Return-URL policy (C1 O5, DoD9). Theory `Login_WhenSignedInWithNonLocalReturnUrl_RedirectsToRoot` signs in, then asserts `GET /auth/login` answers 302 with `Location` `/` for return URLs `https://evil.example/`, `//evil.example`, `/\\evil.example`, `file:///relative/path` (the `file:` URI `Uri.TryCreate` makes of a rooted path on Linux, where CI runs), `javascript:alert(1)`, `/` followed by a tab character (U+0009) and `/evil.example` (which a browser's URL parser reads as `//evil.example`; C1 O5 as amended by A1), the empty string, and the parameter absent (8 cases; amended A2, E4).",
+        "6. Logout ends the session (DoD9). Test `Logout_WhenSignedIn_Returns204AndDeletesSessionCookie` asserts `POST https://app.test/auth/logout` through `Browser` answers 204 with a `Set-Cookie` that expires `DmAuthDefaults.SessionCookieName`.",
+        "7. Logout revokes the refresh token (DoD9, through DoD8). Test `Logout_WhenSignedIn_RevokesRefreshToken` asserts that the refresh token saved before logout (read through a test endpoint calling `GetTokenAsync`) is answered 400 with `error` `invalid_grant` by DM Auth's `/connect/token` with `grant_type=refresh_token` and the account's `client_id` and `client_secret`. Demonstrated by injecting, in place of the logout handler's `IDmAuthSignOut.SignOutAsync` call, `await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.SignOutAsync(httpContext, Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme);` (with `httpContext` the handler's `HttpContext` parameter, renamed to match at the site), under which criterion 6's test still passes and this one fails.",
+        "8. Logout with nobody signed in (DoD9). Test `Logout_WhenNotSignedIn_Returns401` adds, through the harness's `configureServices`, a fallback authorization policy requiring an authenticated user, and asserts `POST /auth/logout` with no session answers 401, not a 302 challenge. Demonstrated by injecting the endpoints without `AllowAnonymous`, under which it answers 302.",
+        "9. Injection, not service location (backend discipline, Dependency injection: a type resolves nothing at runtime from a global container; C1 O4). `grep -rnE 'Get(Required)?Service' src/DMAuth.AspNetCore/DmAuthEndpointRouteBuilderExtensions.cs src/DMAuth.AspNetCore/Endpoints` prints nothing; control: `grep -cE 'Get(Required)?Service' <<< 'var signOut = services.GetRequiredService<IDmAuthSignOut>();'` prints 1 (measured at spec).",
+        "10. Package tests pass. After `dotnet build src/DM-Auth.sln -c Release`, a single run of `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj -c Release --no-build --filter \"FullyQualifiedName~DMAuth.Tests.Integration.AspNetCore\"` reports 0 failed and at least 50 tests (T1's 33 and the 6 facts and 11 theory cases criteria 1 to 8 name; amended A2, E4). A failure in that run is reported as found, not re-run away."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Sample app under samples/, both projects in the solution, and the final-tree build and test gate",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "samples/DMAuth.AspNetCore.Sample/**",
+        "src/DM-Auth.sln"
+      ],
+      "dependsOn": ["T2"],
+      "acceptance": [
+        "1. Package in the solution (DoD1). `dotnet sln src/DM-Auth.sln list` prints the line `DMAuth.AspNetCore\\DMAuth.AspNetCore.csproj` (at startRef it lists 6 projects and not this one, measured at spec).",
+        "2. Sample in the solution (DoD11). The same command prints the line `..\\samples\\DMAuth.AspNetCore.Sample\\DMAuth.AspNetCore.Sample.csproj` and lists 8 projects in all.",
+        "3. Sample project shape (DoD11). `samples/DMAuth.AspNetCore.Sample/DMAuth.AspNetCore.Sample.csproj` uses `Microsoft.NET.Sdk.Web`, has a `ProjectReference` to `..\\..\\src\\DMAuth.AspNetCore\\DMAuth.AspNetCore.csproj` and no `PackageReference` to `DMAuth.AspNetCore`, sets `<IsPackable>false</IsPackable>`, and declares a `UserSecretsId`.",
+        "4. One registration call (DoD11). `grep -c 'AddDmAuth(' samples/DMAuth.AspNetCore.Sample/Program.cs` prints 1, that call's `configure` delegate binds the configuration section `DmAuth` onto `DmAuthOptions`, and `grep -c 'MapDmAuthEndpoints(' samples/DMAuth.AspNetCore.Sample/Program.cs` prints 1. `grep -rl --include=*.cs 'AddDmAuth(' samples` prints only `samples/DMAuth.AspNetCore.Sample/Program.cs`, so no second registration sits elsewhere in the sample's code.",
+        "5. Settings convention (backend discipline, Configuration and secrets: sensitive settings are `null` in every appsettings file). `samples/DMAuth.AspNetCore.Sample/appsettings.json` holds `DmAuth:Authority` `https://localhost:7259`, `DmAuth:ClientId` `\"\"` and `DmAuth:ClientSecret` `null`, and no appsettings file under `samples/` gives `ClientSecret` a non-null value.",
+        "6. Launch origin (DoD11). `samples/DMAuth.AspNetCore.Sample/Properties/launchSettings.json` serves the sample on `http://localhost:5080`, the origin DM Fitness signed in from against a local DM Auth (session 20261202-2051-consent-client-name), whose `/signin-oidc` `RedirectUriPolicy.Validate` admits over http because its host is localhost (`src/DMAuth.Domain/Policies/RedirectUriPolicy.cs`).",
+        "7. Page when signed in (DoD11). `GET /` in the sample allows anonymous access and answers `text/html`; for a signed-in user it shows the user's `Identity.Name` and a sign-out control that sends `POST` to `DmAuthDefaults.LogoutPath` and then reloads the page (a plain form post would land on a 204 and leave the page unchanged).",
+        "8. Page when signed out (DoD11). For an anonymous request `GET /` shows the text `Signed out` and a link to `DmAuthDefaults.LoginPath`.",
+        "9. No markup injection. The page writes the user's name, and any other claim value, only through `System.Net.WebUtility.HtmlEncode` or `HtmlEncoder.Default.Encode`; no claim value is concatenated into the HTML unencoded.",
+        "10. Sample README: registration and prerequisites (DoD11). `samples/DMAuth.AspNetCore.Sample/README.md` says to register a Confidential client at the local DM Auth with redirect URI `http://localhost:5080/signin-oidc` and scopes `openid profile email offline_access`, and names the prerequisites: the DM Auth API on `https://localhost:7259`, the SPA dev server, and the local database migrated with `dotnet ef database update --project src/DMAuth.Infrastructure --startup-project src/DMAuth.Web`.",
+        "11. Sample README: secrets and run (DoD11). The same README gives `dotnet user-secrets set` commands for `DmAuth:ClientId` and `DmAuth:ClientSecret` against the sample project, and the run command `dotnet run --project samples/DMAuth.AspNetCore.Sample`.",
+        "12. Solution builds clean (DoD10, DoD11). `dotnet build src/DM-Auth.sln -c Release --no-incremental` prints `0 Warning(s)` and `0 Error(s)` (at startRef `0 Warning(s)`, measured at spec on a scratch copy of the worktree's .NET sources).",
+        "13. Suite passes on the final tree (DoD10). The single run of `dotnet test src/DM-Auth.sln -c Release --no-build` made after criterion 12's build reports `DMAuth.Tests.Unit` 408 passed of 408 (unchanged; 408 at startRef, measured at spec) and `DMAuth.Tests.Integration` 0 failed of at least 380 (330 at startRef, measured at spec, plus T1's and T2's 50; amended A2, E4). A failure is reported as found, never re-run away, naming the test even when it is `RateLimitingSettingsTests`, a class this project has seen flake.",
+        "14. No session path in product files (sir-contracts, Lifetime). `grep -rln '\\.sir/' src/DMAuth.AspNetCore samples tests/DMAuth.Tests.Integration/AspNetCore` prints nothing; control: `grep -rln '\\.sir/' CLAUDE.md` prints `CLAUDE.md`.",
+        "15. No sleeping in the package tests (test discipline, Determinism: no sleeping). `grep -rn -e 'Task.Delay' -e 'Thread.Sleep' tests/DMAuth.Tests.Integration/AspNetCore` prints nothing; control: `grep -c -e 'Task.Delay' -e 'Thread.Sleep' <<< 'Thread.Sleep(1);'` prints 1."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "CI packs the package on every run; tag-triggered nuget.org publish workflow with a tag check",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        ".github/workflows/ci-cd.yml",
+        ".github/workflows/publish-aspnetcore.yml",
+        ".github/scripts/check-package-tag.mjs"
+      ],
+      "dependsOn": ["T3"],
+      "acceptance": [
+        "1. Pack step on every run (DoD12). Reading the workflow with the js-yaml installed in the main checkout, `node -e \"const y=require('C:/Users/dmarq/Development/Repos/dm-auth/src/DMAuth.Client/node_modules/js-yaml').load(require('fs').readFileSync(process.argv[1],'utf8'));console.log(JSON.stringify(y.jobs.test.steps.map(step => [step.name ?? null, step.if ?? null, step.run ?? null])))\" .github/workflows/ci-cd.yml` (call this the reader; at startRef this expression prints 8 steps, the 4th `[\"Test with dotnet\",null,\"dotnet test src/DM-Auth.sln -c Release --no-build\"]`, measured at spec) prints, after `Test with dotnet`, a step whose `if` is `null` and whose `run` is `dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o` followed by a directory under `$RUNNER_TEMP`.",
+        "2. The pack command works (DoD12). After `dotnet build src/DM-Auth.sln -c Release`, that step's command, run with an output directory outside the worktree, prints `Successfully created package` for `DMAuth.AspNetCore.0.1.0.nupkg`.",
+        "3. ci-cd.yml triggers kept (DoD13; preserved, newly tested). The reader with expression `y.on` on `.github/workflows/ci-cd.yml` prints `{\"pull_request\":{\"branches\":[\"main\"]},\"push\":{\"branches\":[\"main\"]},\"workflow_dispatch\":null}`, as it does at startRef (measured at spec). A push trigger that filters only branches does not run for a tag push: GitHub Docs, Workflow syntax for GitHub Actions, section on `on.push` branch and tag filters: \"the workflow won't run for events affecting the undefined Git ref\".",
+        "4. Package and deploy jobs stay main-only (DoD13; preserved, newly tested). The reader with expression `Object.fromEntries(Object.entries(y.jobs).map(([jobId, job]) => [jobId, job.if ?? null]))` on `.github/workflows/ci-cd.yml` prints `{\"test\":null,\"version\":\"github.ref == 'refs/heads/main'\",\"package-api\":\"github.ref == 'refs/heads/main'\",\"deploy-api\":\"github.ref == 'refs/heads/main'\",\"package-spa\":\"github.ref == 'refs/heads/main'\",\"deploy-spa\":\"github.ref == 'refs/heads/main'\"}`, exactly as at startRef (measured at spec).",
+        "5. Publish only on a release tag (DoD13). The reader with expression `y.on` on `.github/workflows/publish-aspnetcore.yml` prints exactly `{\"push\":{\"tags\":[\"aspnetcore-v*\"]}}`.",
+        "6. Least privilege. The reader with expression `y.permissions` on `.github/workflows/publish-aspnetcore.yml` prints `{\"contents\":\"read\"}`.",
+        "7. Publish steps in order (C3 O3). The publish workflow has one job whose steps run, in this order: `actions/checkout` with `persist-credentials: false`; `actions/setup-dotnet` with `global-json-file: global.json`; `node .github/scripts/check-package-tag.mjs` given the pushed tag (`$GITHUB_REF_NAME`) and the output of `dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version`; `dotnet build src/DM-Auth.sln -c Release`; `dotnet test src/DM-Auth.sln -c Release --no-build`; `dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o` a directory under `$RUNNER_TEMP`; `dotnet nuget push` of the packed `.nupkg` with `--source https://api.nuget.org/v3/index.json`.",
+        "8. API key handling (DoD13). The push step passes `--api-key \"$NUGET_API_KEY\"` with `NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}` in that step's `env`, and `grep -c 'secrets\\.' .github/workflows/publish-aspnetcore.yml` prints 1.",
+        "9. Pinned actions (repository convention: ci-cd.yml pins each action to a commit SHA with a version comment). Each `uses:` in the publish workflow is written exactly as ci-cd.yml writes that action: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` (ci-cd.yml:36) and `actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0` (ci-cd.yml:39).",
+        "10. Tag check accepts its tag (DoD13). `node .github/scripts/check-package-tag.mjs aspnetcore-v0.1.0 0.1.0` exits 0.",
+        "11. Tag check refuses a version mismatch (DoD13). `node .github/scripts/check-package-tag.mjs aspnetcore-v0.2.0 0.1.0` exits 1 and its stderr contains both `aspnetcore-v0.2.0` and `0.1.0`.",
+        "12. Tag check refuses a suffixed tag. `node .github/scripts/check-package-tag.mjs aspnetcore-v0.1.0-rc.1 0.1.0` exits 1.",
+        "13. Tag check refuses a tag without the prefix. `node .github/scripts/check-package-tag.mjs v0.1.0 0.1.0` exits 1.",
+        "14. Tag check refuses missing input. `node .github/scripts/check-package-tag.mjs aspnetcore-v0.1.0` (no version) exits 1."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "README section: installing, configuring and releasing DMAuth.AspNetCore",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "README.md"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "1. Section exists (DoD14). `grep -c '^## .*DMAuth.AspNetCore' README.md` prints 1 (0 at startRef, measured at spec).",
+        "2. Install (DoD14). The section gives `dotnet add package DMAuth.AspNetCore`.",
+        "3. Registration (DoD14). The section shows `builder.Services.AddDmAuth(` with `Authority`, `ClientId` and `ClientSecret` bound from configuration, and says the client secret comes from user secrets or Key Vault and is never committed.",
+        "4. Opt-in endpoints (DoD14). The section shows `app.MapDmAuthEndpoints()` and states `GET /auth/login?returnUrl=` (only a local return URL is honoured, anything else goes to `/`) and `POST /auth/logout` (204, or 401 with no session), and names `IDmAuthSignOut` for an app that maps its own logout.",
+        "5. Client registration at DM Auth (DoD14). The section says the app needs a Confidential client at DM Auth with redirect URI `<app origin>/signin-oidc` and scopes `openid profile email offline_access`.",
+        "6. What sign-out does (D12). The section says sign-out ends the app's session and revokes the refresh token, and that the user's DM Auth session survives because DM Auth has no end_session endpoint.",
+        "7. Releasing (DoD14, C3). The section says a release bumps `<Version>` in `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` and pushes the tag `aspnetcore-v<version>`, which `.github/workflows/publish-aspnetcore.yml` publishes to nuget.org with the repository secret `NUGET_API_KEY`, refusing a tag that differs from the project's version.",
+        "8. Sample link. The section links `samples/DMAuth.AspNetCore.Sample/README.md`.",
+        "9. Project Structure kept accurate. `sed -n '/^## Project Structure/,/^### Layer Dependencies/p' README.md` (the tree, which at startRef lists `src/`'s five project folders and no `samples/`) prints a line for `DMAuth.AspNetCore/` inside `src/`, and a `samples/` line with `DMAuth.AspNetCore.Sample/` beneath it."
+      ]
+    }
+  ]
+}

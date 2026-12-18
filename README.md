@@ -129,12 +129,15 @@ dm-auth/
 │   └── dev/
 │       ├── seed-data.sql              # Test user and client (run by setup.ps1 -Seed)
 │       └── setup.ps1                  # Dev environment setup script (localhost\Dev)
+├── samples/
+│   └── DMAuth.AspNetCore.Sample/      # Sample ASP.NET Core app that signs in through DMAuth.AspNetCore
 ├── src/
 │   ├── DM-Auth.sln
 │   ├── DMAuth.Domain/                 # Entities, value objects, domain services, interfaces
 │   ├── DMAuth.Application/            # CQRS commands/queries/handlers, validators, DTOs
 │   ├── DMAuth.Infrastructure/         # EF Core, repositories, JWT service, Key Vault
 │   ├── DMAuth.Web/                    # API controllers, middleware, DI/startup
+│   ├── DMAuth.AspNetCore/             # NuGet package: DM Auth sign-in for ASP.NET Core apps
 │   └── DMAuth.Client/                 # React SPA (Vite + TypeScript + Tailwind)
 │       ├── src/                       # Application source
 │       │   ├── api/                   # Axios API clients + unit tests
@@ -287,6 +290,107 @@ DM Auth implements the Authorization Code flow with PKCE (RFC 7636):
 | `profile` | `name`, `preferred_username` |
 | `email` | `email`, `email_verified` |
 | `offline_access` | Enables refresh tokens |
+
+## ASP.NET Core Client Package (DMAuth.AspNetCore)
+
+`DMAuth.AspNetCore` is a NuGet package that signs the users of a server-rendered ASP.NET Core app in with DM Auth, as a confidential client. It registers cookie authentication and the OpenID Connect handler (Authorization Code + PKCE), keeps the session in a cookie on the app, refreshes the access token when it expires, and revokes the refresh token at sign-out. Its source is `src/DMAuth.AspNetCore/`; [the sample app](samples/DMAuth.AspNetCore.Sample/README.md) (`samples/DMAuth.AspNetCore.Sample/README.md`) runs it against a local DM Auth.
+
+### Register the Client at DM Auth
+
+The app needs a **Confidential** client registered at DM Auth with:
+
+- redirect URI `<app origin>/signin-oidc`, e.g. `https://app.example.com/signin-oidc` (the package uses the OpenID Connect handler's default callback path)
+- scopes `openid profile email offline_access`
+
+DM Auth shows the client secret once, when the client is created; keep it for the configuration below.
+
+### Install
+
+```bash
+dotnet add package DMAuth.AspNetCore
+```
+
+### Configure
+
+Register the package in `Program.cs`, binding `Authority`, `ClientId` and `ClientSecret` from configuration, and register authorization beside it:
+
+```csharp
+builder.Services.AddDmAuth(options =>
+{
+	options.Authority = builder.Configuration["DmAuth:Authority"];
+	options.ClientId = builder.Configuration["DmAuth:ClientId"];
+	options.ClientSecret = builder.Configuration["DmAuth:ClientSecret"];
+});
+builder.Services.AddAuthorization();
+```
+
+`AddDmAuth` registers authentication only: no authorization services, no authorization policy, no fallback policy and no CORS policy. An app that calls `app.UseAuthorization()` or `RequireAuthorization()` needs `builder.Services.AddAuthorization()` as well, as above.
+
+Non-secret values go in `appsettings.json`; the secret stays `null` there and in every `appsettings.{Environment}.json`:
+
+```json
+{
+  "DmAuth": {
+    "Authority": "https://localhost:7259",
+    "ClientId": "",
+    "ClientSecret": null
+  }
+}
+```
+
+The client secret comes from user secrets in development and from Key Vault in production, and is never committed:
+
+```bash
+dotnet user-secrets set "DmAuth:ClientSecret" "<client secret>" --project <your app project>
+```
+
+In Key Vault the secret is named `DmAuth--ClientSecret`, which maps to `DmAuth:ClientSecret` (see [Configuration](#configuration)).
+
+`AddDmAuth` validates the options inside the call: a missing, empty or whitespace `Authority`, `ClientId` or `ClientSecret`, or an `Authority` that is not an absolute `https` URI, throws an `InvalidOperationException` naming the property, so a bad configuration fails startup rather than the first sign-in. No exception message or log line contains the secret.
+
+`Authority` is DM Auth's issuer URL. The session cookie is named `DMAuth.AspNetCore.Session`, so it does not collide with DM Auth's own cookie on `localhost`.
+
+### Endpoints (Opt-In)
+
+`AddDmAuth` maps no endpoint. To get the login and logout endpoints, map them:
+
+```csharp
+app.MapDmAuthEndpoints();
+```
+
+Both allow anonymous access, so an app's fallback authorization policy cannot turn them into challenges:
+
+- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
+- `POST /auth/logout` signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session. Because it answers 204, call it from script and reload the page: a plain form post leaves the page unchanged.
+
+An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out and `false` when the request has no session:
+
+```csharp
+app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut signOut, CancellationToken cancellationToken) =>
+	await signOut.SignOutAsync(httpContext, cancellationToken) ? Results.Redirect("/") : Results.Unauthorized());
+```
+
+### What Sign-Out Does
+
+Sign-out ends the app's session and revokes the refresh token: it deletes the session cookie, then revokes the saved refresh token at DM Auth's revocation endpoint. A revocation DM Auth refuses, or that fails or times out, is logged as a warning and sign-out still succeeds, because the cookie is already gone.
+
+The user's DM Auth session survives sign-out, because DM Auth has no end_session endpoint. Signing in to the app again goes back to DM Auth, which may answer without a login prompt.
+
+### Releasing
+
+The package version is the `<Version>` element of `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj`; the project sets it itself, so the version `Directory.Build.props` gives the other projects does not apply. To publish a release:
+
+1. Bump `<Version>` in `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` in a pull request and merge it.
+2. On the merged `main`, push the tag `aspnetcore-v<version>`, `<version>` being that value exactly:
+
+   ```bash
+   git tag aspnetcore-v0.1.0
+   git push origin aspnetcore-v0.1.0
+   ```
+
+The tag push runs `.github/workflows/publish-aspnetcore.yml`, which nothing else triggers (no pull request, branch push or manual run). It refuses the release, failing the run, when the tag differs from the project's version; otherwise it builds and tests `src/DM-Auth.sln` in Release, packs the package, and publishes it to nuget.org with the API key from the repository secret `NUGET_API_KEY`.
+
+The `Build and Test` job in `.github/workflows/ci-cd.yml` also packs the package on every run, so a change that breaks packing fails its pull request rather than the release.
 
 ## Configuration
 

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The sample references the package project, not the published package, so it always builds
+    against the package source in this repository.
+  -->
+  <PropertyGroup>
+    <RootNamespace>DMAuth.AspNetCore.Sample</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <UserSecretsId>d56ce003-65b0-43f0-8467-18fb6af12850</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DMAuth.AspNetCore\DMAuth.AspNetCore.csproj" />
+  </ItemGroup>
+
+</Project>

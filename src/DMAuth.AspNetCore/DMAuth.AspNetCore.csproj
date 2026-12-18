@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Every package property sits in this one group. The project sets Version itself, because a
+    project file is evaluated after Directory.Build.props, so the package does not take the
+    $(DmAuthMajorMinorVersion).0-dev version every other project in the repository builds with.
+    The package declares no license, matching a repository with no LICENSE file.
+    EnableSourceControlManagerQueries is false so the build reads no commit from git: the nuspec's
+    repository element carries the URL alone, and the package's bytes do not depend on the commit
+    it was packed from.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>DMAuth.AspNetCore</RootNamespace>
+    <PackageId>DMAuth.AspNetCore</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>dmarquez-dev</Authors>
+    <Description>Sign-in, session refresh and sign-out against DM Auth for confidential ASP.NET Core apps, from one registration call: OpenID Connect authorization code flow with PKCE, a cookie session holding the tokens, refresh-token rotation when the access token expires, and refresh-token revocation at sign-out.</Description>
+    <PackageTags>dmauth;oidc;openidconnect;oauth2;authentication;aspnetcore</PackageTags>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/dmarquez-dev/dm-auth</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

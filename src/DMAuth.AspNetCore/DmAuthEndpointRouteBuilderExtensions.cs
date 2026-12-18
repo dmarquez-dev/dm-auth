@@ -1,0 +1,52 @@
+using DMAuth.AspNetCore.Endpoints;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+
+namespace DMAuth.AspNetCore;
+
+/// <summary>
+///		Maps the opt-in DM Auth login and logout endpoints on an <see cref="IEndpointRouteBuilder"/>.
+/// </summary>
+public static class DmAuthEndpointRouteBuilderExtensions
+{
+	/// <summary>
+	///		Maps <c>GET</c> <see cref="DmAuthDefaults.LoginPath"/> and <c>POST</c>
+	///		<see cref="DmAuthDefaults.LogoutPath"/>, both allowing anonymous access so an app's
+	///		fallback policy cannot turn them into challenges.
+	///		The login endpoint takes a <c>returnUrl</c> query parameter and honours it only when it
+	///		is local: exactly <c>/</c>, or a single <c>/</c> followed by neither <c>/</c> nor
+	///		<c>\</c>; anything else resolves to <c>/</c>. A signed-in user is redirected there at
+	///		once; anyone else is challenged to sign in at DM Auth and redirected there after the
+	///		callback.
+	///		The logout endpoint reads no body, ends the session through <see cref="IDmAuthSignOut"/>,
+	///		and answers <c>204 No Content</c>, or <c>401 Unauthorized</c> with no body when the
+	///		request carried no session.
+	/// </summary>
+	/// <param name="endpoints">
+	///		The route builder to map the endpoints on.
+	/// </param>
+	/// <returns>
+	///		A convention builder covering both endpoints.
+	/// </returns>
+	/// <exception cref="ArgumentNullException">
+	///		Thrown when <paramref name="endpoints"/> is <see langword="null"/>.
+	/// </exception>
+	public static IEndpointConventionBuilder MapDmAuthEndpoints(this IEndpointRouteBuilder endpoints)
+	{
+		ArgumentNullException.ThrowIfNull(endpoints);
+
+		var group = endpoints.MapGroup(string.Empty);
+
+		group.MapGet(
+			DmAuthDefaults.LoginPath,
+			DmAuthLoginEndpoint.HandleAsync);
+
+		group.MapPost(
+			DmAuthDefaults.LogoutPath,
+			DmAuthLogoutEndpoint.HandleAsync);
+
+		group.AllowAnonymous();
+
+		return group;
+	}
+}

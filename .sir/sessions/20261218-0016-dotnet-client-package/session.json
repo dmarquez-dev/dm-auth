@@ -1,0 +1,49 @@
+{
+  "id": "20261218-0016-dotnet-client-package",
+  "name": "dotnet-client-package",
+  "scope": "standard",
+  "branchType": "feat",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "brief": "Ship DMAuth.AspNetCore 0.1.0, a NuGet package (src/DMAuth.AspNetCore, net10.0) that gives a confidential ASP.NET Core app DM Auth sign-in, refresh and sign-out from one AddDmAuth call: cookie session plus OpenID Connect code flow with PKCE and client_secret_post, refresh of the access token on expiry with rotated tokens saved, and revocation of the refresh token at sign-out authenticated with the client's credentials, which DM Fitness's hand-written client omits today. Opt-in MapDmAuthEndpoints adds GET /auth/login (local return URLs only) and POST /auth/logout. Tests in DMAuth.Tests.Integration drive the package against DM Auth's own host in-process, so a server change that breaks it fails CI. A sample app under samples/ hosts the Gate 3 browser check. CI packs the package on every run, a workflow triggered by an aspnetcore-v<version> tag publishes it to nuget.org with the NUGET_API_KEY secret, and the README gains an install, configure and release section. Five tasks: core, endpoints, sample, CI, README.",
+  "started": "2026-12-18T00:16:34Z",
+  "ended": "2026-12-18T23:10:11Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "1d4cc5de-c0da-48ff-b4ba-7455931e45cc",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-18T00:16:34Z",
+      "ended": "2026-12-18T00:22:39Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "0f27cbe6-e06e-4a8b-b256-a4dea78d8904",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-18T00:24:48Z",
+      "ended": "2026-12-18T17:11:40Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "1f557802-1a37-4240-85e2-1a5b75ada114",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-18T17:13:14Z",
+      "ended": "2026-12-18T22:20:22Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "6dcaea71-e1f0-4add-b33a-461ffbb03623",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-18T22:22:00Z",
+      "ended": "2026-12-18T23:10:11Z",
+      "outcome": "complete"
+    }
+  ],
+  "pushed": true,
+  "metrics": { "userInteractions": 5, "escalationsRaised": 4, "reviewRounds": 1 }
+}
