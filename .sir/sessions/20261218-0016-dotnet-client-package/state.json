@@ -1,0 +1,144 @@
+{
+  "session": "20261218-0016-dotnet-client-package",
+  "updatedAt": "2026-12-18T23:05:40Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261218-0016-dotnet-client-package",
+  "branch": "feat/dotnet-client-package",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Re-probed in implement after E3 (SDK 10.0.405 installed by winget; dotnet --version 10.0.405), in the main checkout at 80fedb4: Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Re-probed in implement after E3, main checkout at 80fedb4: Passed!  - Failed: 0, Passed: 408 (DMAuth.Tests.Unit.dll); Passed!  - Failed: 0, Passed: 330 (DMAuth.Tests.Integration.dll)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test",
+      "runnable": true,
+      "probe": "Re-probed at Gate 3 in the worktree at the session tip bc99db8: first 'vitest' is not recognized (no node_modules, exit=1); after npm ci --legacy-peer-deps in the worktree, Test Files 19 passed (19), Tests 198 passed (198), exit=0. The session changes no file under src/DMAuth.Client."
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "model": "opus", "startRef": "80fedb421ec92849d150d5d9f7212b49a64887ac", "revisionRounds": 0, "commit": "7d8305c14fcccd1c6614ced59d0b0a6caf6b3497" },
+    { "id": "T2", "status": "done", "model": "opus", "startRef": "7d8305c14fcccd1c6614ced59d0b0a6caf6b3497", "revisionRounds": 0, "commit": "e6c49374cbfdbd9dced6fa4ba785b29593194a56" },
+    { "id": "T3", "status": "done", "model": "opus", "startRef": "e6c49374cbfdbd9dced6fa4ba785b29593194a56", "redispatches": 1, "revisionRounds": 0, "commit": "33d8b2026ae36599bc077fd5dbbd97d67d4726ee" },
+    { "id": "T4", "status": "done", "model": "opus", "startRef": "33d8b2026ae36599bc077fd5dbbd97d67d4726ee", "revisionRounds": 0, "commit": "bc99db80f3a7dded1b40b9bd4692b8e161323119" },
+    { "id": "T5", "status": "done", "model": "opus", "startRef": "80fedb421ec92849d150d5d9f7212b49a64887ac", "revisionRounds": 1, "commit": "d67ddf2784211345e68d32b8f94e6dc03d936845", "note": "Gate 3 fix-now revision round 1 (commit d67ddf2) over done commit ac517e2, re-review PASS: the root README's DMAuth.AspNetCore section gains AddAuthorization() (T1 advisory A) and amendment A1's control-character clause in the return-URL rule (first seen at Gate 3)." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Which feed does DMAuth.AspNetCore publish to?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "nuget.org. A tag-triggered CI job publishes with an API key held as a repository secret, and the user pushes the first tag after the merge (Gate 1, discussion.md D3).",
+      "options": [
+        {
+          "summary": "nuget.org, tag-triggered CI job with an API key secret, first tag pushed by the user after the merge",
+          "rationale": "The only feed a consumer restores from with no nuget.config and no token.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "GitHub Packages, from the same CI job with GITHUB_TOKEN",
+          "rationale": "Every consumer would need a nuget.config feed and a PAT with read:packages, even for a public repository.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Pack only: CI uploads the .nupkg as a run artifact and publishing is decided later",
+          "rationale": "Defers the irreversible publish decision.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "question": "What license metadata does the DMAuth.AspNetCore package declare on nuget.org? The repository has no LICENSE file, and a published version keeps the license it was published with.",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Declare no license metadata (Gate 2). T1 criterion 5 states it: no PackageLicenseExpression or PackageLicenseFile in the csproj and no <license> in the nuspec.",
+      "options": [
+        {
+          "summary": "Declare no license metadata",
+          "rationale": "Matches a repository with no LICENSE file. The only consumer is the user's own DM Fitness, and a later version can add a license.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "MIT on the package only (PackageLicenseExpression MIT)",
+          "rationale": "Lets anyone use the published package, but the package and the unlicensed repository it is built from would then say different things.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "MIT on the package and a LICENSE file at the repository root",
+          "rationale": "Consistent, but it licenses the whole server repository, which is a wider decision than this package, and it adds a file no task owns.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "taskId": "T1",
+      "question": "A Visual Studio Installer run removed every .NET 10 SDK during T1; only SDK 11.0.101 remains and global.json pins 10.0.100 (latestFeature), so no build, test or pack criterion can be measured. How does the session get a .NET 10 SDK back?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "\"See if you can reinstall .NET 10 yourself.\" The orchestrator ran winget install Microsoft.DotNet.SDK.10 (10.0.405, machine-wide); dotnet --list-sdks now prints 10.0.405 and 11.0.101, global.json resolves 10.0.405, and the build and test probes passed again. T1 continued from its red step.",
+      "options": [
+        {
+          "summary": "The user reinstalls a .NET 10 SDK (10.0.1xx or later, e.g. 10.0.403), then T1 resumes from its red step",
+          "rationale": "Restores the toolchain every verification probe and CI's setup-dotnet (global-json-file) use; T1's written code and plan stay intact.",
+          "evidence": { "kind": "repo", "sources": ["global.json", ".github/workflows/ci-cd.yml"] }
+        },
+        {
+          "summary": "Change global.json to accept SDK 11",
+          "rationale": "No task owns global.json, it changes the SDK CI resolves, and every probe in the verification record goes stale: a scope change, not a fix.",
+          "evidence": { "kind": "repo", "sources": ["global.json"] }
+        }
+      ]
+    },
+    {
+      "id": "E4",
+      "taskId": "T2",
+      "question": "C1 O5's local return-URL rule treats '/<TAB>/evil.example' as local, and a WHATWG URL parser (browsers; measured with Node's URL) strips the tab and resolves it to https://evil.example/, an open redirect through GET /auth/login. Amend C1 O5 and T2 criterion 5 to reject control characters?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Amend: reject control characters. C1 O5 now treats a return URL containing any control character (U+0000-U+001F, U+007F) as non-local, resolving to '/' (A1); T2 criterion 5 gains the tab case (8 cases), T2 criterion 10's minimum becomes 50 and T3 criterion 13's 380 (A2). T2 revises against the amended text.",
+      "options": [
+        {
+          "summary": "Amend C1 O5 so a return URL containing any control character (U+0000-U+001F, U+007F) resolves to '/', and add the case '/<TAB>/evil.example' to T2 criterion 5 (8 cases; T2 criterion 10 minimum 50, T3 criterion 13 minimum 380)",
+          "rationale": "Closes the open redirect with a one-line change to DmAuthReturnUrl.IsLocal before 0.1.0 ships; costs one revision of T2, uncharged as amendment-caused.",
+          "evidence": { "kind": "external", "sources": ["WHATWG URL Standard, as implemented by Node's URL: new URL('/\\t/evil.example', 'https://app.test').href prints https://evil.example/"] }
+        },
+        {
+          "summary": "Keep the frozen rule and carry the gap to the backlog for a later version",
+          "rationale": "Ships exactly what Gate 2 signed, but 0.1.0 is published with a known open redirect.",
+          "evidence": { "kind": "repo", "sources": [".sir/sessions/20261218-0016-dotnet-client-package/contracts/C1-package-api.md"] }
+        },
+        {
+          "summary": "Replace the hand-written rule with RedirectHttpResult.IsLocalUrl",
+          "rationale": "Framework-maintained, but it also accepts '~/' virtual paths, which C1 O5 rejects, and its documentation does not state that it rejects control characters.",
+          "evidence": { "kind": "external", "sources": ["https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.httpresults.redirecthttpresult.islocalurl"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E4",
+      "artifact": "contracts/C1-package-api.md",
+      "before": "O5: a return URL is local when it starts with a single '/' followed by neither '/' nor '\\', or is exactly '/'.",
+      "after": "O5: the same, and it contains no control character (U+0000-U+001F or U+007F) anywhere; '/<TAB>/host' resolves to '/'.",
+      "inFlight": []
+    },
+    {
+      "id": "A2",
+      "escalation": "E4",
+      "artifact": "manifest.json",
+      "before": "T2 c5: 7 non-local cases; T2 c10: at least 49 tests (10 theory cases); T3 c13: Integration at least 379.",
+      "after": "T2 c5: 8 cases, adding '/' + TAB + '/evil.example'; T2 c10: at least 50 tests (11 theory cases); T3 c13: Integration at least 380.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 5, "escalationsRaised": 4, "reviewRounds": 1 }
+}
