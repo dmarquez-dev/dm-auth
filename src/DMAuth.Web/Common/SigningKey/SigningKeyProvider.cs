@@ -1,13 +1,12 @@
-using System.Security.Cryptography;
-using System.Text;
-using DMAuth.Application.Common.Settings;
+using DMAuth.Infrastructure.Security;
 using Microsoft.IdentityModel.Tokens;
 
 namespace DMAuth.Web.Common.SigningKey;
 
 /// <summary>
-///		Derives the public key parameters from the configured RSA signing key once at startup.
-///		Registered as a singleton so the PEM import and JWK thumbprint computation happen exactly once.
+///		Derives the public key parameters from the process-wide RSA signing key once at startup.
+///		Registered as a singleton, and reads the same <see cref="RsaSigningKey"/> the token service
+///		signs with, so the JWKS endpoint advertises the key and <c>kid</c> of every issued JWT.
 /// </summary>
 public sealed class SigningKeyProvider : ISigningKeyProvider
 {
@@ -21,34 +20,17 @@ public sealed class SigningKeyProvider : ISigningKeyProvider
 	public string Exponent { get; }
 
 	/// <summary>
-	///		Imports the RSA private key from the configured PEM string and computes
-	///		the public key parameters and RFC 7638 JWK Thumbprint.
+	///		Exports the public key parameters of the signing key and takes its RFC 7638
+	///		JWK Thumbprint as the key identifier.
 	/// </summary>
-	/// <param name="settings">
-	///		JWT configuration containing the PEM-encoded RSA private key.
+	/// <param name="signingKey">
+	///		The RSA signing key holder whose key signs every JWT.
 	/// </param>
-	public SigningKeyProvider(JwtSettings settings)
+	public SigningKeyProvider(RsaSigningKey signingKey)
 	{
-		using var rsa = RSA.Create();
-		rsa.ImportFromPem(settings.RsaPrivateKeyPem);
-
-		var parameters = rsa.ExportParameters(includePrivateParameters: false);
+		var parameters = signingKey.Rsa.ExportParameters(includePrivateParameters: false);
 		Modulus = Base64UrlEncoder.Encode(parameters.Modulus!);
 		Exponent = Base64UrlEncoder.Encode(parameters.Exponent!);
-		KeyId = ComputeKeyId(Modulus, Exponent);
-	}
-
-	/// <summary>
-	///		Computes the RFC 7638 JWK Thumbprint: Base64Url(SHA-256(minimal JWK JSON)).
-	///		The JSON contains only <c>e</c>, <c>kty</c>, and <c>n</c> in alphabetical order
-	///		with no extra whitespace.
-	/// </summary>
-	private static string ComputeKeyId(
-		string n,
-		string e)
-	{
-		var thumbprintJson = $"{{\"e\":\"{e}\",\"kty\":\"RSA\",\"n\":\"{n}\"}}";
-		var hash = SHA256.HashData(Encoding.UTF8.GetBytes(thumbprintJson));
-		return Base64UrlEncoder.Encode(hash);
+		KeyId = signingKey.KeyId;
 	}
 }

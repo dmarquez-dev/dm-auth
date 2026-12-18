@@ -10,10 +10,13 @@ using FluentAssertions;
 namespace DMAuth.Tests.Integration.Common;
 
 /// <summary>
-///		Regression tests for the process-wide signature provider cache that every test host shares.
-///		Microsoft.IdentityModel caches signing providers by the key's JWK thumbprint, and every
-///		<see cref="IntegrationTestFactory"/> signs with the same key, so a provider built over an RSA
-///		instance that is later disposed would be handed to the token service of every host in the process.
+///		Regression tests for the process-wide signature provider cache of Microsoft.IdentityModel's
+///		default factory, which caches signing providers by the key's JWK thumbprint, while every
+///		<see cref="IntegrationTestFactory"/> host signs with the same key. The token service does not
+///		sign through that cache: it signs with the credentials of
+///		<see cref="DMAuth.Infrastructure.Security.RsaSigningKey"/>, which carry a non-caching factory of
+///		their own, so a provider the default factory cached over an RSA instance that is later
+///		disposed cannot reach a host's token endpoint.
 ///		Run alone, the test below is the first signing of its process, which makes the order deterministic.
 /// </summary>
 /// <param name="factory">

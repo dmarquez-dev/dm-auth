@@ -30,10 +30,10 @@ describe('authApi', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/api/users/register', payload)
   })
 
-  it('logout() POSTs to /api/users/logout', async () => {
+  it('logout() POSTs to /api/users/logout with no body and the X-Requested-With header', async () => {
     vi.mocked(apiClient.post).mockResolvedValueOnce({ data: undefined })
     await authApi.logout()
-    expect(apiClient.post).toHaveBeenCalledWith('/api/users/logout')
+    expect(apiClient.post).toHaveBeenCalledWith('/api/users/logout', undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
   })
 
   it('me() GETs /api/users/me', async () => {

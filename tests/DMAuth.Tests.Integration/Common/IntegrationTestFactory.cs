@@ -120,9 +120,11 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 	///		in the past. Use this to verify that protected endpoints correctly reject expired tokens.
 	///		The token is signed through a provider factory that does not cache, because
 	///		Microsoft.IdentityModel's default factory caches signing providers process-wide by the
-	///		key's JWK thumbprint: a cached provider over this method's RSA, disposed below, would be
-	///		reused by the token service of every test host signing with the same key, and its
-	///		token endpoint would answer 500.
+	///		key's JWK thumbprint, and a cached provider over this method's RSA, disposed below, would
+	///		be handed to any later signing with the same key through that default factory.
+	///		The token service never signs through it: it signs with the credentials of
+	///		<see cref="DMAuth.Infrastructure.Security.RsaSigningKey"/>, which carry a non-caching
+	///		factory of their own.
 	/// </summary>
 	public string CreateExpiredAccessToken(Guid userId, string scope = "openid")
 	{

@@ -9,7 +9,7 @@ export const authApi = {
     apiClient.post<RegisterResponse>('/api/users/register', request),
 
   logout: () =>
-    apiClient.post<void>('/api/users/logout'),
+    apiClient.post<void>('/api/users/logout', undefined, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
 
   me: () =>
     apiClient.get<User>('/api/users/me'),

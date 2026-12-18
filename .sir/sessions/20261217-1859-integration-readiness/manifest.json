@@ -1,0 +1,131 @@
+{
+  "session": "20261217-1859-integration-readiness",
+  "createdAt": "2026-12-17T19:20:14Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": [
+    "contracts/C1-logout-endpoint.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Hold the RSA signing key and its SigningCredentials once per process in a disposable singleton shared by TokenService and SigningKeyProvider",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Infrastructure/Security/RsaSigningKey.cs",
+        "src/DMAuth.Infrastructure/Services/TokenService.cs",
+        "src/DMAuth.Infrastructure/DependencyInjection.cs",
+        "src/DMAuth.Web/Common/SigningKey/SigningKeyProvider.cs",
+        "tests/DMAuth.Tests.Integration/Security/RsaSigningKeyTests.cs",
+        "tests/DMAuth.Tests.Integration/Startup/DependencyInjectionTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs",
+        "tests/DMAuth.Tests.Integration/Common/TokenSigningCacheTests.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Paths in every criterion are relative to the worktree root. `grep -n 'ITokenService, TokenService' src/DMAuth.Infrastructure/DependencyInjection.cs` prints exactly one line and that line registers with `AddSingleton` (at startRef it prints `75:\t\tservices.AddScoped<ITokenService, TokenService>();`). Encodes backlog row :53's Verify and the dotnet discipline rule 'Register stateless services (cryptography, token generation, configuration) as singletons'.",
+        "A test in tests/DMAuth.Tests.Integration/Startup/DependencyInjectionTests.cs builds a service provider with `AddInfrastructure` (Key Vault disabled, a valid Jwt section), resolves `ITokenService` from two different scopes, and asserts both are the same instance. Red step: the test is run against startRef's DependencyInjection.cs (which registers it scoped) and fails before the registration changes; the report names the command and the failure.",
+        "The PEM is parsed at exactly one call site in production code: `grep -rnoE '\\.ImportFromPem\\(' src --include=*.cs` prints exactly one line, in src/DMAuth.Infrastructure/Security/RsaSigningKey.cs (at startRef it prints two: TokenService.cs:36 and SigningKeyProvider.cs:33). The unit is call sites; a comment that writes the method name followed by `(` matches too, so comments name it without the parenthesis. Control that must not change: `grep -noE '\\.ImportFromPem\\(' tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs` still prints exactly one line (line 130 at startRef). Row :53's literal two-file form (`grep -c 'ImportFromPem'` over TokenService.cs and SigningKeyProvider.cs, totalling 2 at startRef) totals 0 after this task by design, because D3 moves the single import into the holder; this criterion replaces it.",
+        "Disposing the container disposes the key: a test in tests/DMAuth.Tests.Integration/Security/RsaSigningKeyTests.cs builds a service provider with `AddInfrastructure`, resolves the `RsaSigningKey` holder, disposes the provider, and observes that an operation on the holder's RSA instance throws `ObjectDisposedException`. Shown able to fail by injecting, at RsaSigningKey.cs, a Dispose that does not dispose the RSA; the report names the site, the command, the failure and the verified revert. Encodes D3 ('disposed with the holder').",
+        "The holder's credentials never sign through Microsoft.IdentityModel's process-wide default provider cache: a test in tests/DMAuth.Tests.Integration/Security/RsaSigningKeyTests.cs generates its own RSA PEM (not IntegrationTestFactory.TestRsaPrivateKeyPem, so no provider cached by another test can share its thumbprint), builds two holders from it, signs a token through the first, disposes the first, then signs a token through the second and gets a token with no exception. Shown able to fail by injecting, at RsaSigningKey.cs, credentials left on `CryptoProviderFactory.Default` (the holder's own factory assignment removed); measured before Gate 2 on Microsoft.IdentityModel.Tokens 8.16.0, that shape throws `ObjectDisposedException` on the second signing. While that injection is live the whole integration suite may fail (every test host signs with one key in one process); the report names the window and its verified revert.",
+        "TokenService and SigningKeyProvider read one key: `JwksTests.Jwks_KeyId_MatchesKidHeaderInIssuedAccessTokens` passes (preserved behaviour; that existing test is the instrument).",
+        "The doc comments that describe the token service's use of the process-wide provider cache state what is true after this task: the summary of `CreateExpiredAccessToken` in tests/DMAuth.Tests.Integration/Common/IntegrationTestFactory.cs (lines 118-126 at startRef) and the class summary of tests/DMAuth.Tests.Integration/Common/TokenSigningCacheTests.cs (lines 12-18 at startRef) no longer say the token service signs through providers the default factory caches; the reviewer checks each against RsaSigningKey.cs. The helper keeps its non-caching factory.",
+        "`dotnet build src/DM-Auth.sln` reports 0 warnings and 0 errors.",
+        "`dotnet test src/DM-Auth.sln --no-build`, run after that build, exits 0. Reading: where the only failure in that run is `RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException` with `ObjectDisposedException` (the known backlog flake), one further run of the same command must exit 0, and both runs are reported."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Reject a session cookie whose user no longer exists, through cookie OnValidatePrincipal",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Program.cs",
+        "src/DMAuth.Web/Common/Authentication/SessionCookieEvents.cs",
+        "tests/DMAuth.Tests.Integration/Users/DeleteUserAccountTests.cs",
+        "tests/DMAuth.Tests.Integration/Common/SessionCookieEventsTests.cs",
+        "src/DMAuth.Domain/Interfaces/IUserRepository.cs",
+        "src/DMAuth.Infrastructure/Persistence/Repositories/UserRepository.cs",
+        "src/DMAuth.Application/Features/Users/Exists/*.cs",
+        "tests/DMAuth.Tests.Unit/Application/Users/UserExistsHandlerTests.cs",
+        "tests/DMAuth.Tests.Integration/Persistence/UserRepositoryTests.cs"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "Paths in every criterion are relative to the worktree root. A test in tests/DMAuth.Tests.Integration/Users/DeleteUserAccountTests.cs signs in twice as one user on two HttpClients with separate cookie containers, deletes the account from the first through `POST /api/users/me/delete`, and expects `GET /api/users/me` from the second to answer 401. Red step: run before the change it answers 404 (GetUserProfileHandler.cs:24-27 returns NotFound for a missing user); the report names the command and the failure. Encodes backlog row :133's Verify and D5.",
+        "In the same flow, the second session's 401 response carries a `Set-Cookie` that expires `dm_auth_session` (its Expires is before now), as `DeleteAccount_WithCorrectPassword_Returns204AndExpiresSessionCookie` asserts for the deleting session. Red at startRef: the 404 carries no such cookie. Encodes D5 ('rejects the principal (and signs out)').",
+        "The existence lookup is dispatched through `IMediator` (dotnet discipline, CQRS: 'Dispatch every command and query through the pipeline'), and the Web layer still reaches no repository directly: `grep -rln 'Repository' src/DMAuth.Web --include=*.cs` prints nothing (it prints nothing at startRef; preserved).",
+        "Nothing in the Web layer resolves a dependency from the request container (backend discipline, Dependency injection: 'A type resolves nothing at runtime from a global container'): `grep -rn 'RequestServices' src/DMAuth.Web --include=*.cs` prints nothing (it prints nothing at startRef; preserved). The lookup's dependencies arrive through a constructor.",
+        "A request the cookie scheme forbids still answers 403 with no `Location` header (Program.cs:79-83 at startRef; preserved, newly tested): a test in tests/DMAuth.Tests.Integration/Common/SessionCookieEventsTests.cs drives the cookie scheme's forbid on a host built by IntegrationTestFactory and observes 403 and no redirect. Shown able to fail by injecting the removal of the access-denied override; the report names the site, the command, the failure and the verified revert.",
+        "`Logout_WhenUnauthenticated_Returns401Unauthorized` and `DeleteAccount_WhenUnauthenticated_Returns401Unauthorized` pass (preserved: the login challenge still answers 401 rather than redirecting; those existing tests are the instrument).",
+        "`dotnet build src/DM-Auth.sln` reports 0 warnings and 0 errors.",
+        "`dotnet test src/DM-Auth.sln --no-build`, run after that build, exits 0. Reading: where the only failure in that run is `RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException` with `ObjectDisposedException` (the known backlog flake), one further run of the same command must exit 0, and both runs are reported.",
+        "The existence lookup materialises and tracks no `User` (E2, A2): `SessionCookieEvents` sends a dedicated `UserExistsQuery` (src/DMAuth.Application/Features/Users/Exists/) whose handler calls a new `IUserRepository.ExistsByIdAsync` implemented with `AnyAsync`, as `ExistsByEmailAsync` is; `grep -n 'GetUserProfileQuery' src/DMAuth.Web/Common/Authentication/SessionCookieEvents.cs` prints nothing. `ChangeUserPasswordTests.ChangePassword_WhenExchangeReadCodeBeforeChange_ExchangeFailsWithStampMessage` and `ChangePassword_WhenRotationReadTokenBeforeChange_RotationFailsWithStampMessage` (ChangeUserPasswordTests.cs:448 and :490 at startRef) pass; they are the instrument, red with round 1's tracked lookup through `GetUserProfileQuery` (`Repository.FindByIdAsync`, Repository.cs:24 at startRef), as T2's first report observed (Integration Failed: 2, Passed: 315). `ExistsByIdAsync` is tested in tests/DMAuth.Tests.Integration/Persistence/UserRepositoryTests.cs for an existing and a missing id."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Require X-Requested-With on POST /api/users/logout",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Users/UserController.cs",
+        "tests/DMAuth.Tests.Integration/Users/LogoutUserTests.cs"
+      ],
+      "dependsOn": ["T2"],
+      "acceptance": [
+        "Paths in every criterion are relative to the worktree root. `LogoutAsync` carries `[RequireXRequestedWithHeader]` (D6; contract C1 O1): `grep -n '\\[RequireXRequestedWithHeader\\]' src/DMAuth.Web/Users/UserController.cs` prints exactly one line, among LogoutAsync's attributes (it prints nothing at startRef). Control that must not change: the same command over src/DMAuth.Web/Clients/ClientController.cs prints two lines (156 and 186 at startRef).",
+        "A test in tests/DMAuth.Tests.Integration/Users/LogoutUserTests.cs posts logout from a signed-in client without the header and gets 400 with body message `The X-Requested-With header is missing or invalid.` (C1 O1). Red step: run before the change it answers 204; the report names the command and the failure.",
+        "After that 400, `GET /api/users/me` from the same client answers 200: the session was not ended (C1 O1 ordering). Red at startRef: the logout runs, the cookie is expired, and the GET answers 401.",
+        "A signed-in client posting logout with `X-Requested-With: XMLHttpRequest` gets 204 (C1 O1): `Logout_WhenAuthenticated_Returns204NoContent`, or the test that replaces it, sends the header.",
+        "A client with no session posting logout without the header still gets 401 (C1 O1 ordering): `Logout_WhenUnauthenticated_Returns401Unauthorized` passes unchanged.",
+        "`dotnet build src/DM-Auth.sln` reports 0 warnings and 0 errors.",
+        "`dotnet test src/DM-Auth.sln --no-build`, run after that build, exits 0. Reading: where the only failure in that run is `RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException` with `ObjectDisposedException` (the known backlog flake), one further run of the same command must exit 0, and both runs are reported."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Send X-Requested-With from authApi.logout",
+      "agent": "sir-frontend-engineer",
+      "domain": "frontend",
+      "owns": [
+        "src/DMAuth.Client/src/api/authApi.ts",
+        "src/DMAuth.Client/src/api/authApi.test.ts"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "Paths in every criterion are relative to the worktree root. Every npm criterion presumes the client install `npm ci --legacy-peer-deps --prefix src/DMAuth.Client` has been run in the worktree; where it has not, the criterion's evidence is reported unavailable, never substituted.",
+        "The `logout()` test in src/DMAuth.Client/src/api/authApi.test.ts asserts that `apiClient.post` is called for `/api/users/logout` with no body and a request config whose headers carry `X-Requested-With: XMLHttpRequest` (contract C1, client side; the form clientApi.test.ts:49-53 uses for deactivate). Red step: `npm --prefix src/DMAuth.Client run test -- src/api/authApi.test.ts` run against startRef's authApi.ts fails on that test; the report names the command and the failure.",
+        "`npm --prefix src/DMAuth.Client run test` exits 0.",
+        "`npm --prefix src/DMAuth.Client run lint` reports no problem located in src/api/authApi.ts or src/api/authApi.test.ts, and its total problem count is no higher than the count the implementer records from the same command before its first edit (both figures reported).",
+        "`npm --prefix src/DMAuth.Client run build` exits 0."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Rethrow instead of writing an error response once the response has started, in ExceptionHandlingMiddleware",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Common/Middleware/ExceptionHandlingMiddleware.cs",
+        "tests/DMAuth.Tests.Integration/Common/ExceptionHandlingMiddlewareTests.cs"
+      ],
+      "dependsOn": ["T3"],
+      "acceptance": [
+        "Paths in every criterion are relative to the worktree root. `grep -n 'HasStarted' src/DMAuth.Web/Common/Middleware/ExceptionHandlingMiddleware.cs` prints at least one line (it prints nothing at startRef). Backlog row :9's Verify, first half.",
+        "Started response, `FluentValidation.ValidationException`: a test in tests/DMAuth.Tests.Integration/Common/ExceptionHandlingMiddlewareTests.cs runs `ExceptionHandlingMiddleware` on a TestServer host ahead of an endpoint that writes and flushes part of its body and then throws, and observes that the exception escaping the middleware is the same instance the endpoint threw. Red at startRef: the escaping exception is `InvalidOperationException` from the status-code assignment at ExceptionHandlingMiddleware.cs:53 (measured before Gate 2 on Microsoft.AspNetCore.TestHost 10.0.16: 'The status code cannot be set, the response has already started.').",
+        "Started response, `DMAuth.Domain.Exceptions.DomainException`: the same test shape observes that the escaping exception is the instance the endpoint threw. Red at startRef: `InvalidOperationException` from ExceptionHandlingMiddleware.cs:70.",
+        "Started response, any other exception (one that is not an `InvalidOperationException`, so the original cannot be mistaken for the status-code failure): the same test shape observes that the escaping exception is the instance the endpoint threw. Red at startRef: `InvalidOperationException` from ExceptionHandlingMiddleware.cs:86.",
+        "Started response, `ValidationException`: the middleware writes a log entry carrying the original exception instance (backlog row :9's Verify, second half). Red at startRef: ExceptionHandlingMiddleware.cs:35-39 logs without the exception object.",
+        "Started response, `DomainException`: the middleware writes a log entry carrying the original exception instance. Red at startRef: ExceptionHandlingMiddleware.cs:64-68 logs without the exception object.",
+        "Started response, any other exception: the middleware writes a log entry carrying the original exception instance (preserved, newly tested: ExceptionHandlingMiddleware.cs:80-84 already logs it at startRef).",
+        "Response not started, `ValidationException`: the response is 400 with JSON `message` `One or more validation errors occurred.` and an `errors` object keyed by property name (preserved, newly tested; ExceptionHandlingMiddleware.cs:53-60 at startRef).",
+        "Response not started, `DomainException`: the response is 400 with JSON `message` equal to the exception's message (preserved, newly tested; ExceptionHandlingMiddleware.cs:70-76 at startRef).",
+        "Response not started, any other exception: the response is 500 with JSON `message` `An unexpected error occurred.` (preserved, newly tested; ExceptionHandlingMiddleware.cs:86-92 at startRef).",
+        "`dotnet build src/DM-Auth.sln` reports 0 warnings and 0 errors.",
+        "`dotnet test src/DM-Auth.sln --no-build`, run after that build, exits 0. Reading: where the only failure in that run is `RateLimitingSettingsTests.Startup_WithRateLimitingValueOfZero_ThrowsOptionsValidationException` with `ObjectDisposedException` (the known backlog flake), one further run of the same command must exit 0, and both runs are reported."
+      ]
+    }
+  ]
+}

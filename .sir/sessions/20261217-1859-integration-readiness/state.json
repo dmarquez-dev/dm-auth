@@ -1,0 +1,66 @@
+{
+  "session": "20261217-1859-integration-readiness",
+  "updatedAt": "2026-12-17T23:41:58Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261217-1859-integration-readiness",
+  "branch": "fix/integration-readiness",
+  "verification": [
+    { "command": "dotnet build src/DM-Auth.sln", "runnable": true, "probe": "Build succeeded. 0 Warning(s) 0 Error(s), exit=0" },
+    { "command": "dotnet test src/DM-Auth.sln --no-build", "runnable": true, "probe": "Passed! - Failed: 0, Passed: 406 (DMAuth.Tests.Unit); Passed! - Failed: 0, Passed: 311 (DMAuth.Tests.Integration), exit=0" },
+    { "command": "npm --prefix src/DMAuth.Client run lint", "runnable": true, "probe": "after Gate 2 D1's `npm ci --legacy-peer-deps --prefix src/DMAuth.Client` (exit=0): ✖ 8 problems (0 errors, 8 warnings), exit=0; before it: 'eslint' is not recognized as an internal or external command, exit=1" },
+    { "command": "npm --prefix src/DMAuth.Client run test", "runnable": true, "probe": "after the D1 install: Test Files 19 passed (19), Tests 198 passed (198), exit=0; before it: 'vitest' is not recognized as an internal or external command, exit=1" },
+    { "command": "npm --prefix src/DMAuth.Client run build", "runnable": true, "probe": "after the D1 install: ✓ built in 365ms, exit=0; before it: 'tsc' is not recognized as an internal or external command, exit=1" }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "d0e5cf6ad8d76f46e2aebc387559230ddf528535", "commit": "ad241210a9bdc6ae42f144fe5c7f899bec0c3955", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "ad241210a9bdc6ae42f144fe5c7f899bec0c3955", "commit": "3b7e0d06a9aa2ff2e7c0aefd92098f03d953f7b8", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "startRef": "3b7e0d06a9aa2ff2e7c0aefd92098f03d953f7b8", "commit": "f153f465e4ae57d200c35c2f0264be342474b546", "model": "opus" },
+    { "id": "T4", "status": "done", "revisionRounds": 0, "startRef": "d0e5cf6ad8d76f46e2aebc387559230ddf528535", "commit": "9c2020a05f836007a08ba15c3248be3dbd50aabf", "model": "opus" },
+    { "id": "T5", "status": "done", "revisionRounds": 0, "startRef": "f153f465e4ae57d200c35c2f0264be342474b546", "commit": "b86cdd293bce9a2b99b81d94798b0a0cca7243e4", "model": "opus" }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How wide should this session be?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "The 5 rows: .sir/backlog.md :53 (IW-008 signing key held once), :121 (signature-provider cache eviction), :133 (end a deleted account's other sessions), :131 (logout X-Requested-With), :9 (IW-007 exception middleware HasStarted).",
+      "options": [
+        { "summary": "The 5 rows :53, :121, :133, :131, :9", "rationale": "The rows still on the path an external relying party drives: token signing, the sign-in session, sign-out, error responses.", "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] } },
+        { "summary": "Those 5 plus :111, :87, :89, :94 (9 rows)", "rationale": "Adds the integrator-facing rows for a wider readiness pass.", "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] } },
+        { "summary": "E-mail verification (:127) instead", "rationale": "A larger single feature that would be its own session.", "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] } }
+      ]
+    },
+    {
+      "id": "E2",
+      "taskId": "T2",
+      "question": "T2's cookie existence lookup (GetUserProfileQuery -> Repository.FindByIdAsync, a tracked query) leaves the User tracked in the request's DbContext, so ExchangeTokenHandler.cs:125 and RotateTokenHandler.cs:95 read a stale PasswordChangedAt on cookie-carrying requests and the two ChangeUserPasswordTests stamp-race tests fail (criterion 8). The fix lies outside T2's frozen owns: widen them?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Defer to best/common practice solution. The orchestrator took the dedicated existence query (option 2): an AnyAsync existence check, which loads and tracks no entity, mirrors ExistsByEmailAsync and is the cheaper per-request lookup. Applied as amendments A1 (T2 owns widened) and A2 (T2 criterion 9 added).",
+      "options": [
+        { "summary": "Untracked read for GetUserProfileHandler: add an AsNoTracking lookup to IUserRepository/UserRepository and use it there; widen T2 owns by IUserRepository.cs, UserRepository.cs, GetUserProfileHandler.cs, GetUserProfileHandlerTests.cs", "rationale": "Smallest change; keeps the signed design (lookup via GetUserProfileQuery); the efcore discipline requires AsNoTracking on reads not saved back; the two race tests become the instrument.", "evidence": { "kind": "repo", "sources": ["src/DMAuth.Infrastructure/Persistence/Repositories/Repository.cs", "src/DMAuth.Application/Features/Auth/ExchangeToken/ExchangeTokenHandler.cs", ".sir/disciplines/efcore.md"] } },
+        { "summary": "Dedicated existence query: add ExistsByIdAsync (AnyAsync, materialises no User) and a new UserExistsQuery/handler that SessionCookieEvents sends instead of GetUserProfileQuery; widen T2 owns by the repository files, the new feature folder and its unit tests", "rationale": "Cheaper per request on the hot path dotnet.md names and nothing is tracked; mirrors ExistsByEmailAsync/ExistsByUsernameAsync. Larger change, and departs from the spec's assumption that the existing GetUserProfileQuery is used.", "evidence": { "kind": "repo", "sources": ["src/DMAuth.Infrastructure/Persistence/Repositories/UserRepository.cs"] } },
+        { "summary": "Run the lookup in its own DI scope (IServiceScopeFactory in SessionCookieEvents), no owns change", "rationale": "Stays inside the frozen owns and passes criterion 4's grep, but resolves from a container at runtime against the backend DI rule criterion 4 cites, and opens a second DbContext per cookie request.", "evidence": { "kind": "judgment" } }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T2 owns: Program.cs, SessionCookieEvents.cs, DeleteUserAccountTests.cs, SessionCookieEventsTests.cs",
+      "after": "T2 owns also: IUserRepository.cs, UserRepository.cs, src/DMAuth.Application/Features/Users/Exists/*.cs, tests/DMAuth.Tests.Unit/Application/Users/UserExistsHandlerTests.cs, tests/DMAuth.Tests.Integration/Persistence/UserRepositoryTests.cs",
+      "inFlight": []
+    },
+    {
+      "id": "A2",
+      "escalation": "E2",
+      "artifact": "manifest.json",
+      "before": "T2 had 8 criteria; the lookup's tracking behaviour was unspecified",
+      "after": "T2 criterion 9: SessionCookieEvents sends a UserExistsQuery over IUserRepository.ExistsByIdAsync (AnyAsync), not GetUserProfileQuery; the two ChangeUserPasswordTests stamp-race tests pass; ExistsByIdAsync tested in UserRepositoryTests",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 2, "reviewRounds": 0 }
+}

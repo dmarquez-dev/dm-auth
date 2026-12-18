@@ -51,4 +51,14 @@ public sealed class UserRepository(
 				user =>
 					user.Username == username,
 				cancellationToken);
+
+	/// <inheritdoc />
+	public async Task<bool> ExistsByIdAsync(
+		Guid id,
+		CancellationToken cancellationToken) =>
+		await DbContext.Users
+			.AnyAsync(
+				user =>
+					user.Id == id,
+				cancellationToken);
 }

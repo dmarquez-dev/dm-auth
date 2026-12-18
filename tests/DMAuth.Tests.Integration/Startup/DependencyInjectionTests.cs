@@ -1,3 +1,4 @@
+using DMAuth.Application.Common.Interfaces;
 using DMAuth.Infrastructure;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
@@ -14,6 +15,7 @@ namespace DMAuth.Tests.Integration.Startup;
 ///		<see cref="DependencyInjection.AddInfrastructure"/>. The Key Vault switch-on path is tested on
 ///		a plain <see cref="ServiceCollection"/>, because every test host turns the switch off; the
 ///		switch-off path is tested on both a plain collection and an <see cref="IntegrationTestFactory"/> host.
+///		Also covers the lifetime <see cref="DependencyInjection.AddInfrastructure"/> gives the token service.
 /// </summary>
 public class DependencyInjectionTests
 {
@@ -189,6 +191,34 @@ public class DependencyInjectionTests
 
 		// Assert
 		keyManagementOptions.XmlEncryptor.Should().BeNull();
+	}
+
+	[Fact]
+	public void AddInfrastructure_ResolvingTokenServiceFromTwoScopes_ReturnsTheSameInstance()
+	{
+		// Arrange
+		var configuration = CreateConfiguration(new Dictionary<string, string?>
+		{
+			["KeyVault:Enabled"] = "false",
+			["Jwt:RsaPrivateKeyPem"] = IntegrationTestFactory.TestRsaPrivateKeyPem,
+			["Jwt:Issuer"] = "https://test.dmauth.local",
+			["Jwt:Audience"] = "https://test.dmauth.local",
+			["Jwt:AccessTokenExpiryMinutes"] = "15",
+			["Jwt:IdTokenExpiryMinutes"] = "60"
+		});
+		var services = new ServiceCollection()
+			.AddLogging();
+		services.AddInfrastructure(configuration);
+		using var serviceProvider = services.BuildServiceProvider();
+		using var firstScope = serviceProvider.CreateScope();
+		using var secondScope = serviceProvider.CreateScope();
+
+		// Act
+		var firstTokenService = firstScope.ServiceProvider.GetRequiredService<ITokenService>();
+		var secondTokenService = secondScope.ServiceProvider.GetRequiredService<ITokenService>();
+
+		// Assert
+		secondTokenService.Should().BeSameAs(firstTokenService);
 	}
 
 	private static IConfiguration CreateConfiguration(Dictionary<string, string?> settings) =>

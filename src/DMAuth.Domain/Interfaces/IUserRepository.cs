@@ -36,4 +36,18 @@ public interface IUserRepository
 	public Task<bool> ExistsByUsernameAsync(
 		string username,
 		CancellationToken cancellationToken);
+
+	/// <summary>
+	///		Returns true if a user with the given identifier exists.
+	///		The check loads no user, so it leaves nothing tracked.
+	/// </summary>
+	/// <param name="id">
+	///		The identifier of the user to look for.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	public Task<bool> ExistsByIdAsync(
+		Guid id,
+		CancellationToken cancellationToken);
 }

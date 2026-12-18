@@ -1,4 +1,5 @@
 using DMAuth.Application.Common.Interfaces;
+using DMAuth.Domain.Entities.User;
 using DMAuth.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,8 @@ namespace DMAuth.Tests.Integration.Persistence;
 /// <summary>
 ///		Persistence tests for <see cref="UserRepository"/>: on a relational provider, removing a
 ///		user together with the clients it owns in one save deletes every row that depends on
-///		them, and removing a user that still owns a client fails and deletes nothing.
+///		them, and removing a user that still owns a client fails and deletes nothing; checking
+///		whether a user exists answers for an existing and a missing identifier and tracks no user.
 /// </summary>
 public class UserRepositoryTests
 {
@@ -152,5 +154,49 @@ public class UserRepositoryTests
 				CancellationToken.None);
 		userStillExists.Should().BeTrue();
 		clientStillExists.Should().BeTrue();
+	}
+
+	/// <summary>
+	///		Verifies on SQLite that checking an existing user's identifier returns true and leaves
+	///		no user tracked by the context, so a later read of that user in the same context
+	///		loads the stored row rather than an instance the check materialised.
+	/// </summary>
+	[Fact]
+	public async Task ExistsByIdAsync_OnSqliteWithExistingUser_ReturnsTrueAndTracksNoUser()
+	{
+		// Arrange
+		await using var database = await PersistenceTestDatabase.CreateSqliteAsync(CancellationToken.None);
+		var (user, _) = await database.SeedUserAndClientAsync(CancellationToken.None);
+
+		await using var checkingContext = database.CreateContext();
+		var userRepository = new UserRepository(checkingContext);
+
+		// Act
+		var exists = await userRepository.ExistsByIdAsync(user.Id, CancellationToken.None);
+
+		// Assert
+		exists.Should().BeTrue();
+		checkingContext.ChangeTracker.Entries<User>().Should().BeEmpty();
+	}
+
+	/// <summary>
+	///		Verifies on SQLite that checking an identifier no user has returns false while another
+	///		user exists.
+	/// </summary>
+	[Fact]
+	public async Task ExistsByIdAsync_OnSqliteWithMissingUser_ReturnsFalse()
+	{
+		// Arrange
+		await using var database = await PersistenceTestDatabase.CreateSqliteAsync(CancellationToken.None);
+		await database.SeedUserAndClientAsync(CancellationToken.None);
+
+		await using var checkingContext = database.CreateContext();
+		var userRepository = new UserRepository(checkingContext);
+
+		// Act
+		var exists = await userRepository.ExistsByIdAsync(Guid.NewGuid(), CancellationToken.None);
+
+		// Assert
+		exists.Should().BeFalse();
 	}
 }
