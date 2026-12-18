@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\src\DMAuth.Application\DMAuth.Application.csproj" />
     <ProjectReference Include="..\..\src\DMAuth.Infrastructure\DMAuth.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\DMAuth.Web\DMAuth.Web.csproj" />
+    <ProjectReference Include="..\..\src\DMAuth.AspNetCore\DMAuth.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>
