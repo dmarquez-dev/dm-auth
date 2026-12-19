@@ -33,7 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Build and Test
     steps:
+      # Two commits deep, so the version check can diff the checked-out commit against its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -46,8 +49,9 @@ jobs:
       - name: Test with dotnet
         run: dotnet test src/DM-Auth.sln -c Release --no-build
 
-      # Packs DMAuth.AspNetCore on every run, so a change that breaks packing fails the pull request
-      # rather than the release; the publish workflow packs it the same way.
+      # Packs DMAuth.AspNetCore on every run, so a change that breaks packing fails its pull request,
+      # before a merge to main would publish it through .github/workflows/publish-aspnetcore.yml,
+      # which packs it the same way.
       - name: Pack DMAuth.AspNetCore
         run: dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o "$RUNNER_TEMP/aspnetcore-package"
 
@@ -69,6 +73,33 @@ jobs:
       - name: Test client
         run: npm test
         working-directory: src/DMAuth.Client
+
+      # Runs only on pull requests. Fails when the pull request changes a package input
+      # (src/DMAuth.AspNetCore/ or Directory.Build.props) while the csproj <Version> is already on
+      # nuget.org, the version a merge to main would try to publish. It rides in Build and Test because
+      # that is the check the main ruleset requires. The changed files are the checked-out merge
+      # commit's difference from its first parent, main, so later commits on main are not counted.
+      # Exit status 2 from the script means the version is on nuget.org; any status other than 0 or 2
+      # fails the step with the script's own reason.
+      - name: Check the DMAuth.AspNetCore version is not on nuget.org
+        if: github.event_name == 'pull_request'
+        env:
+          DOTNET_NOLOGO: 'true'
+        run: |
+          package_inputs="$(git diff --name-only HEAD^1 HEAD -- src/DMAuth.AspNetCore/ Directory.Build.props)"
+          if [ -z "$package_inputs" ]; then
+            echo "No package input changed (src/DMAuth.AspNetCore/ or Directory.Build.props): nuget.org is not asked."
+            exit 0
+          fi
+          echo "Package inputs changed:"
+          echo "$package_inputs"
+          version="$(dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version)"
+          status=0
+          node .github/scripts/check-package-version.mjs DMAuth.AspNetCore "$version" || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::error::DMAuth.AspNetCore ${version} is already on nuget.org: bump <Version> in src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj"
+          fi
+          exit "$status"
 
   # The version is MAJOR.MINOR.PATCH+<7-character sha>: MAJOR.MINOR from Directory.Build.props, PATCH the
   # first-parent commit count, which needs the full history rather than the default shallow checkout.
