@@ -378,19 +378,44 @@ The user's DM Auth session survives sign-out, because DM Auth has no end_session
 
 ### Releasing
 
-The package version is the `<Version>` element of `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj`; the project sets it itself, so the version `Directory.Build.props` gives the other projects does not apply. To publish a release:
+The package version is the `<Version>` element of `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj`; the project sets it itself, so the version `Directory.Build.props` gives the other projects does not apply. A release is a merged pull request: no tag is pushed and nothing is published by hand.
 
-1. Bump `<Version>` in `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` in a pull request and merge it.
-2. On the merged `main`, push the tag `aspnetcore-v<version>`, `<version>` being that value exactly:
+1. Bump `<Version>` in `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` by hand, in a pull request. The package's inputs are every path under `src/DMAuth.AspNetCore/` and the root `Directory.Build.props`. When a pull request changes one of them, the step `Check the DMAuth.AspNetCore version is not on nuget.org`, inside the required `Build and Test` check of `.github/workflows/ci-cd.yml`, asks nuget.org for that `<Version>` and fails the pull request when nuget.org already has it:
 
-   ```bash
-   git tag aspnetcore-v0.1.0
-   git push origin aspnetcore-v0.1.0
+   ```text
+   ::error::DMAuth.AspNetCore 0.1.0 is already on nuget.org: bump <Version> in src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj
    ```
 
-The tag push runs `.github/workflows/publish-aspnetcore.yml`, which nothing else triggers (no pull request, branch push or manual run). It refuses the release, failing the run, when the tag differs from the project's version; otherwise it builds and tests `src/DM-Auth.sln` in Release, packs the package, and publishes it to nuget.org with the API key from the repository secret `NUGET_API_KEY`.
+   The step also fails, with the reason, when nuget.org cannot be asked. A pull request that changes no package input passes it without asking nuget.org.
+2. Merge the pull request. A merge to `main` that touches the package's inputs (or `.github/workflows/publish-aspnetcore.yml` or `.github/scripts/check-package-version.mjs`) runs `.github/workflows/publish-aspnetcore.yml`, which builds and tests `src/DM-Auth.sln` in Release, packs the package and asks nuget.org whether it has the version. It publishes only a version nuget.org does not have, through [nuget.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), from a job that runs in the GitHub environment `nuget`. No API key is stored in the repository or the environment.
+3. After the push, the workflow records the release: it creates the tag `aspnetcore-v<version>` at the run's commit and a GitHub release with generated notes. The tag and the release trigger nothing.
 
-The `Build and Test` job in `.github/workflows/ci-cd.yml` also packs the package on every run, so a change that breaks packing fails its pull request rather than the release.
+A published version can be unlisted on nuget.org but never deleted ([Microsoft Learn: Deleting packages](https://learn.microsoft.com/nuget/nuget-org/policies/deleting-packages)), so a merge of a new `<Version>` is permanent. A bad release is unlisted and followed by a higher version.
+
+The `Build and Test` job in `.github/workflows/ci-cd.yml` also packs the package on every run, so a change that breaks packing fails its pull request rather than the release. [ADR-013](docs/architecture-decisions.md#adr-013-publish-dmauthaspnetcore-from-main-through-nugetorg-trusted-publishing) records why the package is released this way.
+
+#### Re-runs and Manual Runs
+
+- A run whose version is already on nuget.org pushes nothing and creates no tag and no release.
+- A manual run (**Run workflow** on `Publish DMAuth.AspNetCore`) on `main` behaves as a merge. On any other branch it only builds, tests and packs; the publish job is skipped.
+- When the push succeeded and the release step failed, the run fails, and **Re-run failed jobs** is the recovery: it reruns the publish job with that run's build outputs, its push is a no-op (`--skip-duplicate`), and the release is created at that run's own commit.
+- **Re-run all jobs** asks nuget.org again. Once nuget.org lists the version, the publish job is skipped and nothing is created; before it lists it, the publish job runs, its push is a no-op, and its release step fails if the release already exists.
+- When the run can no longer be re-run (GitHub allows re-runs up to 30 days after a run, per [GitHub Docs: Re-running workflows and jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)), create the tag and release by hand:
+
+  ```bash
+  gh release create aspnetcore-v<version> --target <the run's commit SHA> --generate-notes
+  ```
+
+#### One-Time Setup
+
+Both must exist before the first merge that publishes:
+
+1. On nuget.org, signed in as the package's owner, add a Trusted Publishing policy (your username, then **Trusted Publishing**) with these four fields:
+   - Repository Owner: `dmarquez-dev`
+   - Repository: `dm-auth`
+   - Workflow File: `publish-aspnetcore.yml` (the file name only, without `.github/workflows/`)
+   - Environment: `nuget`
+2. On GitHub, in the repository's **Settings**, **Environments**, create the environment `nuget` with deployment branches limited to `main` (**Selected branches and tags**, one rule: `main`) and no required reviewer. In it, add the environment secret `NUGET_USER` holding the nuget.org profile name (the username, not the e-mail address) of the package's owner.
 
 ## Configuration
 
