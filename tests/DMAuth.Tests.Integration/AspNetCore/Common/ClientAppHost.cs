@@ -33,6 +33,12 @@ public sealed class ClientAppHost
 	public const string AppOrigin = "https://app.test";
 
 	/// <summary>
+	///		The client app's origin over plain http, which the test browser also sends to the
+	///		client-app host.
+	/// </summary>
+	public const string PlainHttpAppOrigin = "http://app.test";
+
+	/// <summary>
 	///		DM Auth's origin: the issuer <see cref="IntegrationTestFactory"/> gives DM Auth's JWT
 	///		settings, from which DM Auth's discovery document builds every endpoint URL.
 	/// </summary>
@@ -119,8 +125,47 @@ public sealed class ClientAppHost
 	/// <returns>
 	///		The started host.
 	/// </returns>
+	public static Task<ClientAppHost> StartAsync(
+		IntegrationTestFactory dmAuth,
+		Action<IServiceCollection> configureServices,
+		Action<WebApplication> mapEndpoints,
+		CancellationToken cancellationToken) =>
+		StartAsync(
+			dmAuth,
+			options =>
+			{
+			},
+			configureServices,
+			mapEndpoints,
+			cancellationToken);
+
+	/// <summary>
+	///		Registers a <see cref="DmAuthTestAccount"/> at <paramref name="dmAuth"/>, then builds and
+	///		starts a client-app host that registers the package for that account with the settings
+	///		<paramref name="configureOptions"/> adds.
+	/// </summary>
+	/// <param name="dmAuth">
+	///		The DM Auth host; the caller's class fixture owns it.
+	/// </param>
+	/// <param name="configureOptions">
+	///		Sets the package's settings beyond the authority, client id and client secret, which are
+	///		already set when it runs.
+	/// </param>
+	/// <param name="configureServices">
+	///		Runs after the package's registration, so it can add policies or replace services.
+	/// </param>
+	/// <param name="mapEndpoints">
+	///		Maps the app's endpoints, after authentication and authorization.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The started host.
+	/// </returns>
 	public static async Task<ClientAppHost> StartAsync(
 		IntegrationTestFactory dmAuth,
+		Action<DmAuthOptions> configureOptions,
 		Action<IServiceCollection> configureServices,
 		Action<WebApplication> mapEndpoints,
 		CancellationToken cancellationToken)
@@ -149,6 +194,7 @@ public sealed class ClientAppHost
 			options.Authority = DmAuthOrigin;
 			options.ClientId = account.OAuthClientId;
 			options.ClientSecret = account.ClientSecret;
+			configureOptions(options);
 		});
 
 		builder.Services
@@ -288,6 +334,16 @@ public sealed class ClientAppHost
 		_browserHandler.HasCookie(
 			new Uri(AppOrigin + "/"),
 			DmAuthDefaults.SessionCookieName);
+
+	/// <summary>
+	///		Gets the <c>Cookie</c> header <see cref="Browser"/> would send to the app now, so a test
+	///		can later send a request with the cookies as they were.
+	/// </summary>
+	/// <returns>
+	///		The header's value.
+	/// </returns>
+	public string GetAppCookieHeader() =>
+		_browserHandler.GetCookieHeader(new Uri(AppOrigin + "/"));
 
 	/// <summary>
 	///		Stops and disposes the client-app host and <see cref="Browser"/>. The DM Auth host is

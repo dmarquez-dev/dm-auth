@@ -8,7 +8,7 @@ public sealed class DmAuthBackchannel
 {
 	private readonly Lock _lock = new();
 	private readonly List<BackchannelRequest> _requests = [];
-	private Func<HttpRequestMessage, HttpResponseMessage?>? _intercept;
+	private Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage?>>? _intercept;
 
 	/// <summary>
 	///		Gets a snapshot of the requests recorded so far, in the order they were sent.
@@ -36,8 +36,30 @@ public sealed class DmAuthBackchannel
 	{
 		lock (_lock)
 		{
-			_intercept = intercept;
+			_intercept = intercept is null
+				? null
+				: (request, _) =>
+					Task.FromResult(intercept(request));
 		}
+	}
+
+	/// <summary>
+	///		Replaces the interceptor with one that holds the next token request until the test
+	///		releases or fails it.
+	/// </summary>
+	/// <returns>
+	///		The held request.
+	/// </returns>
+	public HeldTokenRequest HoldNextTokenRequest()
+	{
+		var held = new HeldTokenRequest();
+
+		lock (_lock)
+		{
+			_intercept = held.InterceptAsync;
+		}
+
+		return held;
 	}
 
 	/// <summary>
@@ -49,7 +71,7 @@ public sealed class DmAuthBackchannel
 	/// <returns>
 	///		The interceptor, or <see langword="null"/> when none is set.
 	/// </returns>
-	internal Func<HttpRequestMessage, HttpResponseMessage?>? Record(BackchannelRequest request)
+	internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage?>>? Record(BackchannelRequest request)
 	{
 		lock (_lock)
 		{

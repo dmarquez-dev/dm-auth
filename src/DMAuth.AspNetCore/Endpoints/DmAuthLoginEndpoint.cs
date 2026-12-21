@@ -7,7 +7,8 @@ namespace DMAuth.AspNetCore.Endpoints;
 
 /// <summary>
 ///		The handler of <c>GET /auth/login</c>: it redirects a signed-in user to the resolved return
-///		URL at once, and challenges DM Auth for anyone else.
+///		URL at once, and challenges DM Auth for anyone else. The challenge of a request whose session
+///		could not be refreshed because DM Auth was unavailable answers 503 instead.
 /// </summary>
 internal static class DmAuthLoginEndpoint
 {
@@ -23,7 +24,9 @@ internal static class DmAuthLoginEndpoint
 	///		Only a local return URL is honoured; anything else resolves to <c>/</c>.
 	/// </param>
 	/// <returns>
-	///		A <c>302</c> to the resolved return URL, or an OpenID Connect challenge to DM Auth.
+	///		A <c>302</c> to the resolved return URL, or an OpenID Connect challenge to DM Auth, which
+	///		answers <c>503 Service Unavailable</c> with a ProblemDetails body when the request's
+	///		refresh was unavailable.
 	/// </returns>
 	public static async Task<IResult> HandleAsync(
 		HttpContext httpContext,

@@ -16,6 +16,9 @@ public interface IDmAuthSignOut
 	///		A revocation that DM Auth refuses, that fails or that times out is logged as a warning and
 	///		does not stop the sign-out. DM Auth has no end_session endpoint, so the user's DM Auth
 	///		session survives.
+	///		A session whose refresh was unavailable in this request, because DM Auth could not be
+	///		reached or gave no usable answer, does not authenticate the request but is ended in the
+	///		same way: its cookie is deleted and the revocation is attempted.
 	/// </summary>
 	/// <param name="httpContext">
 	///		The context of the request to sign out.
@@ -25,9 +28,10 @@ public interface IDmAuthSignOut
 	///		<see cref="OperationCanceledException"/>, after the session cookie is already deleted.
 	/// </param>
 	/// <returns>
-	///		<see langword="true"/> when the request carried a session and it was ended;
-	///		<see langword="false"/> when the request carried no session, in which case nothing is
-	///		written and DM Auth is not called.
+	///		<see langword="true"/> when the request carried a session, whether or not its refresh was
+	///		unavailable, and it was ended; <see langword="false"/> when the request carried no
+	///		session or DM Auth refused its refresh, in which case there is nothing left to end and no
+	///		revocation is sent.
 	/// </returns>
 	/// <exception cref="ArgumentNullException">
 	///		Thrown when <paramref name="httpContext"/> is <see langword="null"/>.

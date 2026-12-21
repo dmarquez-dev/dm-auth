@@ -27,12 +27,19 @@ internal sealed class DmAuthSignOut(
 		var authentication = await httpContext.AuthenticateAsync(
 			CookieAuthenticationDefaults.AuthenticationScheme);
 
-		if (!authentication.Succeeded)
+		// A session whose refresh was unavailable does not authenticate the request, but the cookie
+		// is still there, so the user can still end it.
+		var unavailableSession = httpContext.Features.Get<DmAuthUnavailableSession>();
+
+		if (!authentication.Succeeded
+			&& unavailableSession is null)
 		{
 			return false;
 		}
 
-		var refreshToken = authentication.Properties.GetTokenValue(RefreshTokenName);
+		var refreshToken = authentication.Succeeded
+			? authentication.Properties.GetTokenValue(RefreshTokenName)
+			: unavailableSession!.RefreshToken;
 
 		// The cookie is deleted before DM Auth is called, so the app's session ends whatever the
 		// revocation does.

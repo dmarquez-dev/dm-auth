@@ -257,6 +257,35 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 		(await ReadMessageAsync(response)).Should().Be(InvalidRequestedWithMessage);
 	}
 
+	[Fact]
+	public async Task Logout_WhenRefreshUnavailable_Returns204AndDeletesSessionCookie()
+	{
+		// Arrange
+		await using var host = await SignedInClientApp.StartAsync(
+			factory,
+			options =>
+			{
+			},
+			services =>
+			{
+			},
+			TestCancellationToken);
+		var tokens = await host.GetSavedTokensAsync(TestCancellationToken);
+		host.AdvanceClockPastExpiry(tokens);
+		host.Backchannel.FailTokenRequests();
+
+		// Act
+		using var response = await PostLogoutAsync(host);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		SetCookieHeaders.Deletes(response, DmAuthDefaults.SessionCookieName).Should().BeTrue();
+		host.BrowserHasSessionCookie().Should().BeFalse();
+		host.Backchannel.Requests.Should().ContainSingle(request =>
+				request.RequestUri.AbsolutePath == "/connect/revoke")
+			.Which.Form["token"].Should().Be(tokens.RefreshToken);
+	}
+
 	private static void MapEndpoints(WebApplication app)
 	{
 		app.MapDmAuthEndpoints();

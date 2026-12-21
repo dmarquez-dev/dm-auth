@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Logging;
@@ -43,13 +44,15 @@ internal sealed class DmAuthTokenClient(
 	///		A token to cancel the operation.
 	/// </param>
 	/// <returns>
-	///		The new tokens, or <see langword="null"/> when the refresh failed: DM Auth answered a
-	///		non-success status, the call threw or timed out, or the response had no access token.
+	///		Refreshed, with the new tokens, when DM Auth answered a success status with an access
+	///		token; refused when it answered 400 or 401; unavailable for everything else: discovery
+	///		failed or names no token endpoint, the call threw or timed out, DM Auth answered another
+	///		status, or a success body held no access token.
 	/// </returns>
 	/// <exception cref="OperationCanceledException">
 	///		Thrown when <paramref name="cancellationToken"/> is cancelled.
 	/// </exception>
-	public async Task<DmAuthTokenResponse?> RefreshAsync(
+	public async Task<DmAuthRefreshOutcome> RefreshAsync(
 		string refreshToken,
 		CancellationToken cancellationToken)
 	{
@@ -61,7 +64,7 @@ internal sealed class DmAuthTokenClient(
 
 		if (configuration is null)
 		{
-			return null;
+			return DmAuthRefreshOutcome.Unavailable;
 		}
 
 		var tokenEndpoint = configuration.TokenEndpoint;
@@ -70,7 +73,7 @@ internal sealed class DmAuthTokenClient(
 		{
 			logger.LogWarning(
 				"DM Auth token refresh could not run: the discovery document names no token_endpoint.");
-			return null;
+			return DmAuthRefreshOutcome.Unavailable;
 		}
 
 		using var response = await PostFormAsync(
@@ -86,13 +89,26 @@ internal sealed class DmAuthTokenClient(
 
 		if (response is null)
 		{
-			return null;
+			return DmAuthRefreshOutcome.Unavailable;
 		}
 
-		return await ReadTokenResponseAsync(
+		if (!response.IsSuccessStatusCode)
+		{
+			// DM Auth answers a refused grant 400 and refused client credentials 401. Any other
+			// status, such as 429 or a 5xx, says nothing about the session.
+			return response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
+				? DmAuthRefreshOutcome.Refused
+				: DmAuthRefreshOutcome.Unavailable;
+		}
+
+		var tokens = await ReadTokenResponseAsync(
 			response,
 			tokenEndpoint,
 			cancellationToken);
+
+		return tokens is null
+			? DmAuthRefreshOutcome.Unavailable
+			: DmAuthRefreshOutcome.Refreshed(tokens);
 	}
 
 	/// <summary>
@@ -165,7 +181,8 @@ internal sealed class DmAuthTokenClient(
 			or OperationCanceledException)
 		{
 			// The configuration manager wraps a failed or timed-out discovery request in an
-			// InvalidOperationException; the call fails exactly as a refused request would.
+			// InvalidOperationException. Without the document the call cannot run, which says nothing
+			// about the session.
 			logger.LogWarning(
 				"DM Auth token {Operation} could not read the discovery document at {MetadataAddress}: {ExceptionType}.",
 				operation,
@@ -175,6 +192,8 @@ internal sealed class DmAuthTokenClient(
 		}
 	}
 
+	// Answers the response whatever its status, logging a non-success one, or null when the call
+	// threw or timed out.
 	private async Task<HttpResponseMessage?> PostFormAsync(
 		string endpoint,
 		IEnumerable<KeyValuePair<string, string>> fields,
@@ -216,8 +235,6 @@ internal sealed class DmAuthTokenClient(
 				operation,
 				endpoint,
 				(int)response.StatusCode);
-			response.Dispose();
-			return null;
 		}
 
 		return response;
@@ -282,6 +299,7 @@ internal sealed class DmAuthTokenClient(
 		return property.GetString();
 	}
 
+	// Zero or less is not usable: the session would refresh on every request.
 	private static int? ReadExpiresIn(JsonElement root)
 	{
 		if (root.ValueKind != JsonValueKind.Object
@@ -291,7 +309,8 @@ internal sealed class DmAuthTokenClient(
 		}
 
 		if (property.ValueKind == JsonValueKind.Number
-			&& property.TryGetInt32(out var seconds))
+			&& property.TryGetInt32(out var seconds)
+			&& seconds > 0)
 		{
 			return seconds;
 		}
@@ -301,7 +320,8 @@ internal sealed class DmAuthTokenClient(
 				property.GetString(),
 				NumberStyles.Integer,
 				CultureInfo.InvariantCulture,
-				out seconds))
+				out seconds)
+			&& seconds > 0)
 		{
 			return seconds;
 		}

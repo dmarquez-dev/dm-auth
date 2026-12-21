@@ -1,7 +1,7 @@
 namespace DMAuth.AspNetCore;
 
 /// <summary>
-///		The fixed names and paths the package uses.
+///		The names and paths the package uses.
 /// </summary>
 public static class DmAuthDefaults
 {
@@ -14,7 +14,8 @@ public static class DmAuthDefaults
 	public const string HttpClientName = "DMAuth.AspNetCore";
 
 	/// <summary>
-	///		The name of the session cookie.
+	///		The default name of the session cookie, used unless
+	///		<see cref="DmAuthOptions.SessionCookieName"/> sets another.
 	///		It differs from DM Auth's own <c>dm_auth_session</c>, because cookies on <c>localhost</c>
 	///		are shared across ports.
 	/// </summary>

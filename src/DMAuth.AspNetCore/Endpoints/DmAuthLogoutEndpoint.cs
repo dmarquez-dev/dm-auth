@@ -34,7 +34,9 @@ internal static class DmAuthLogoutEndpoint
 	///		<c>400 Bad Request</c>, with the body
 	///		<c>{"message": "The X-Requested-With header is missing or invalid."}</c>, when the header is
 	///		missing or invalid, leaving any session as it was; otherwise <c>204 No Content</c> when a
-	///		session was ended, or <c>401 Unauthorized</c>, with no body, when the request carried none.
+	///		session was ended, including one whose refresh was unavailable in this request, or
+	///		<c>401 Unauthorized</c>, with no body, when the request carried none or DM Auth refused its
+	///		refresh.
 	/// </returns>
 	public static async Task<IResult> HandleAsync(
 		HttpContext httpContext,
