@@ -46,6 +46,12 @@ When a request's saved access token has expired, the package refreshes it with t
 
 ## Sign-out
 
-`MapDmAuthEndpoints()` maps `GET /auth/login?returnUrl=` (only a local return URL is honoured; anything else goes to `/`) and `POST /auth/logout` (204, or 401 with no session). An app that maps its own logout endpoint injects `IDmAuthSignOut` and calls `SignOutAsync`.
+`MapDmAuthEndpoints()` maps `GET /auth/login?returnUrl=` (only a local return URL is honoured; anything else goes to `/`) and `POST /auth/logout` (204, or 401 with no session). `POST /auth/logout` requires the header `X-Requested-With: XMLHttpRequest` as its guard against cross-site request forgery, and answers 400 Bad Request without it, before looking at the session and leaving any session intact; send it from script:
+
+```javascript
+fetch('/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+```
+
+An app that maps its own logout endpoint injects `IDmAuthSignOut` and calls `SignOutAsync`. `IDmAuthSignOut` checks no header, so that endpoint owns its own CSRF guard.
 
 Sign-out deletes the session cookie and revokes the refresh token at DM Auth. DM Auth has no end_session endpoint, so the user's DM Auth session survives, and signing in again may not prompt for a password.

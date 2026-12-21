@@ -58,9 +58,15 @@ internal static class HomePage
 			<script>
 				// The logout endpoint answers 204 No Content, so a plain form post would leave the
 				// page as it was: post with fetch, then reload to render the signed-out page.
+				// The endpoint refuses, with 400, a post without X-Requested-With: XMLHttpRequest,
+				// its guard against cross-site request forgery: a page on another origin cannot
+				// send that header unless the app's CORS policy admits it.
 				document.getElementById('sign-out').addEventListener('submit', (event) => {
 					event.preventDefault();
-					fetch(event.target.action, { method: 'POST' })
+					fetch(event.target.action, {
+						method: 'POST',
+						headers: { 'X-Requested-With': 'XMLHttpRequest' },
+					})
 						.finally(() => location.reload());
 				});
 			</script>

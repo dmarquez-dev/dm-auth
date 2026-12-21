@@ -13,7 +13,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DMAuth.AspNetCore</RootNamespace>
     <PackageId>DMAuth.AspNetCore</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>dmarquez-dev</Authors>
     <Description>Sign-in, session refresh and sign-out against DM Auth for confidential ASP.NET Core apps, from one registration call: OpenID Connect authorization code flow with PKCE, a cookie session holding the tokens, refresh-token rotation when the access token expires, and refresh-token revocation at sign-out.</Description>
     <PackageTags>dmauth;oidc;openidconnect;oauth2;authentication;aspnetcore</PackageTags>
