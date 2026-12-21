@@ -1,0 +1,60 @@
+{
+  "id": "20261221-1921-consent-hide-client-id",
+  "name": "consent-hide-client-id",
+  "scope": "small",
+  "status": "WRAPPED",
+  "branchType": "fix",
+  "integration": "pr",
+  "started": "2026-12-21T19:21:29Z",
+  "ended": "2026-12-21T19:59:39Z",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "criteria": [
+    "C1: `src/DMAuth.Client/src/pages/ConsentPage.tsx` renders no text showing the client_id: `grep -n \"clientId}\" src/DMAuth.Client/src/pages/ConsentPage.tsx` prints only the two `<input type=\"hidden\" name=\"client_id\" value={clientId} />` lines, and `grep -c \"Client ID\" src/DMAuth.Client/src/pages/ConsentPage.tsx` prints 0.",
+    "C2: When the client name is fetched, the requester line shows the name and no text containing the client_id renders; `ConsentPage.test.tsx` pins it with a test asserting the name is shown and that neither `Client ID: my-app` nor `my-app` is in the document.",
+    "C3: While the client name loads, when its lookup answers 404, and when the lookup fails, the requester is labelled `An application` (Gate 1 E1), no text containing the client_id renders, and no alert shows; `ConsentPage.test.tsx` pins each of the three states, and the Allow access and Deny buttons stay enabled while the name loads.",
+    "C4: The comment above the `consentClient` query in `ConsentPage.tsx` says the requester is labelled with the neutral label, not the client_id, while the name loads or if it cannot be fetched, and that consent is never blocked on the name.",
+    "C5: The OAuth flow is unchanged: both hidden `client_id` inputs keep `value={clientId}`, the `client_id` query parameter is still read and still passed to `consentApi.getConsentClient`, and the existing ConsentPage form and redirect tests pass unmodified apart from the client-ID text assertions.",
+    "C6: `npm --prefix src/DMAuth.Client run test` exits 0 and `npm --prefix src/DMAuth.Client run build` exits 0; `npm --prefix src/DMAuth.Client run lint` reports no problem in `ConsentPage.tsx` or `ConsentPage.test.tsx` and no more problems in total than the implementer's own run before the change (12 problems, 4 errors and 8 warnings, as recorded by 20261202-2051-consent-client-name).",
+    "C7: The backlog row of 20261218-2331-aspnetcore-auto-publish that asks to stop showing the client ID on the consent page is deleted from `.sir/backlog.md`.",
+    "C8: The consent e2e test no longer expects the client ID on screen: in `src/DMAuth.Client/tests/e2e/consent.spec.ts` the test that asserted `page.getByText(oAuthClientId)` visible asserts the client name `E2E Consent Client` visible and the client ID not visible, under a title that names the client name, and `grep -n \"getByText(oAuthClientId)).toBeVisible\" src/DMAuth.Client/tests/e2e/consent.spec.ts` prints nothing. The e2e suite needs the local API and SPA running, so this session does not run it."
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "What should the consent screen call the requester while its name loads, or when the name cannot be fetched (404 or a failed request)?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "\"An application\", for all three nameless states (loading, 404, failed request), answered at Gate 1.",
+      "options": [
+        {
+          "summary": "\"An application\"",
+          "rationale": "The backlog row's own wording; the line reads \"An application is requesting access to your account\" and claims nothing the page has not verified.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "\"An unnamed application\"",
+          "rationale": "Tells the user no name could be shown, but during the brief load it reads as though the app has no name at all.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "\"A third-party application\"",
+          "rationale": "Stresses that the requester is not DM Auth itself, but every registered client is third-party, so the qualifier adds nothing the named case does not already say.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "cc": "88c5fccf-9f74-4ad8-94aa-01c9c9f707e6",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-21T19:21:29Z",
+      "ended": "2026-12-21T19:59:39Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 0 }
+}

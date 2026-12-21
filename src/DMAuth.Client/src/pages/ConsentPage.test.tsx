@@ -86,9 +86,10 @@ describe('ConsentPage', () => {
     expect(screen.getByText(/invalid authorization request/i)).toBeInTheDocument()
   })
 
-  it('renders the client ID requesting access', () => {
+  it('labels the requester "An application" and never the client ID on first render', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
-    expect(screen.getByText('my-app')).toBeInTheDocument()
+    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(screen.queryByText(/my-app/)).toBeNull()
   })
 
   it('renders the requested scopes', () => {
@@ -200,16 +201,17 @@ describe('ConsentPage', () => {
     expect(screen.getByRole('button', { name: /deny/i })).toBeDisabled()
   })
 
-  it('shows the client name with the client ID as secondary detail once the name is fetched', async () => {
+  it('shows the client name and no client ID text once the name is fetched', async () => {
     vi.mocked(consentApi.getConsentClient).mockResolvedValueOnce({ data: { clientName: 'Acme Portal' } } as never)
     setup(`/consent${VALID_PARAMS}`, testUser)
     expect(await screen.findByText('Acme Portal')).toBeInTheDocument()
-    expect(screen.getByText('Client ID: my-app')).toBeInTheDocument()
+    expect(screen.queryByText('Client ID: my-app')).toBeNull()
     expect(screen.queryByText('my-app')).toBeNull()
+    expect(screen.queryByText(/my-app/)).toBeNull()
     expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
   })
 
-  it('labels the requester with the client ID when the client name is not found', async () => {
+  it('labels the requester "An application" when the client name is not found', async () => {
     vi.useFakeTimers()
     const notFound = Object.assign(new Error('Request failed with status code 404'), {
       isAxiosError: true,
@@ -219,27 +221,29 @@ describe('ConsentPage', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
     expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
-    expect(screen.getByText('my-app')).toBeInTheDocument()
-    expect(screen.queryByText('Client ID: my-app')).toBeNull()
+    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('labels the requester with the client ID when the client name cannot be fetched', async () => {
+  it('labels the requester "An application" when the client name cannot be fetched', async () => {
     vi.useFakeTimers()
     vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(new Error('Network failure'))
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
     expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
-    expect(screen.getByText('my-app')).toBeInTheDocument()
-    expect(screen.queryByText('Client ID: my-app')).toBeNull()
+    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('enables the Allow access and Deny buttons while the client name is still loading', async () => {
+  it('labels the requester "An application" and enables the Allow access and Deny buttons while the client name is still loading', async () => {
     vi.useFakeTimers()
     vi.mocked(consentApi.getConsentClient).mockReturnValueOnce(new Promise(() => {}))
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
+    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.getByRole('button', { name: /allow access/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /deny/i })).toBeEnabled()
   })

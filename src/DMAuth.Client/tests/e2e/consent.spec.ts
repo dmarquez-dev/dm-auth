@@ -50,11 +50,12 @@ test.describe('Consent page', () => {
     return `/consent?${params.toString()}`
   }
 
-  test('renders the client ID and requested scopes', async ({ page }) => {
+  test('renders the client name and requested scopes', async ({ page }) => {
     const { challenge } = pkce()
     await page.goto(consentURL(challenge))
 
-    await expect(page.getByText(oAuthClientId)).toBeVisible()
+    await expect(page.getByText('E2E Consent Client')).toBeVisible()
+    await expect(page.getByText(oAuthClientId)).not.toBeVisible()
     await expect(page.getByText('OpenID')).toBeVisible()
     await expect(page.getByText('Profile')).toBeVisible()
     await expect(page.getByRole('button', { name: /allow access/i })).toBeVisible()
