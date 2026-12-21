@@ -1,0 +1,49 @@
+{
+  "id": "20261218-2331-aspnetcore-auto-publish",
+  "name": "aspnetcore-auto-publish",
+  "scope": "standard",
+  "branchType": "ci",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "brief": "Publish DMAuth.AspNetCore to nuget.org automatically from main, replacing the manual aspnetcore-v<version> tag push and the never-created NUGET_API_KEY secret. The version stays the csproj <Version>, bumped by hand in a pull request; a new step in CI/CD's required Build and Test job fails a pull request that changes the package's inputs while that version is already on nuget.org. publish-aspnetcore.yml runs on a push to main touching the package's inputs, or by hand: a read-only build job builds, tests, packs and asks a new script, check-package-version.mjs, whether nuget.org has the version; a publish job, only on main and only for a missing version, runs in the GitHub environment nuget, signs in through nuget.org Trusted Publishing (NuGet/login, OIDC, no stored key), pushes with --skip-duplicate, then records the tag aspnetcore-v<version> and a GitHub release. check-package-tag.mjs is retired, the README Releasing section is rewritten, and ADR-013 records the model. Merging this session's PR publishes 0.1.0, after the user creates the nuget.org policy and the GitHub environment.",
+  "started": "2026-12-18T23:31:08Z",
+  "ended": "2026-12-21T18:46:51Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "9e2e6505-1475-4dca-a6c4-1d392a0fa040",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-18T23:31:08Z",
+      "ended": "2026-12-18T23:39:04Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "579cb10b-8521-4d7f-9d43-89a0f92c7e0a",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-18T23:42:59Z",
+      "ended": "2026-12-19T00:11:45Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "2425f339-6e6b-498d-91f9-86f5adf5a731",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-19T00:13:13Z",
+      "ended": "2026-12-19T00:39:05Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "16604a0a-274a-4f4c-bee8-194986380a7c",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-19T00:41:40Z",
+      "ended": "2026-12-21T18:46:51Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 3 },
+  "pushed": true
+}
