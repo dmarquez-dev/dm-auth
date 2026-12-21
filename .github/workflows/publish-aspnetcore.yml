@@ -1,17 +1,21 @@
 # Publishes the DMAuth.AspNetCore package to nuget.org. It runs on a push to main that touches the
 # package's inputs (src/DMAuth.AspNetCore/**, Directory.Build.props, this workflow or
 # .github/scripts/check-package-version.mjs), and by hand (workflow_dispatch).
-# The build job, with read-only permissions (contents: read), builds and tests src/DM-Auth.sln in
-# Release, packs the package, uploads the .nupkg as a run artifact, and asks
-# .github/scripts/check-package-version.mjs whether nuget.org already has the <Version> of
-# src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj.
+# The build job, with read-only permissions (contents: read), first asks
+# .github/scripts/check-package-version.mjs whether nuget.org already has the
+# <Version> of src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj. If that step fails, as it does on
+# any script exit status other than 0 or 2, the job ends there, before anything is built. Otherwise
+# it builds and tests src/DM-Auth.sln in Release, packs the package and uploads the .nupkg as a run
+# artifact, whatever the answer was; only the publish job's condition reads the answer.
 # The publish job runs only on refs/heads/main and only for a version nuget.org lacks, in the GitHub
 # environment nuget. It signs in through nuget.org Trusted Publishing, which trades the job's OIDC
 # token for a short-lived API key, pushes the .nupkg with --skip-duplicate, and then records the tag
 # aspnetcore-v<version> at the run's commit and a GitHub release with generated notes. The tag
 # records what shipped and triggers nothing.
-# A run whose version is already on nuget.org pushes nothing and creates no tag and no release. A run
-# by hand on any ref other than main builds, tests and packs, and skips the publish job.
+# A run whose version is already on nuget.org still builds, tests, packs and uploads, but pushes
+# nothing and creates no tag and no release. A run by hand on any ref other than main also asks
+# nuget.org first and fails if that step fails; otherwise it builds, tests, packs and uploads
+# whatever the answer, and skips the publish job.
 
 name: Publish DMAuth.AspNetCore
 
