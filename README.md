@@ -387,7 +387,7 @@ The package version is the `<Version>` element of `src/DMAuth.AspNetCore/DMAuth.
    ```
 
    The step also fails, with the reason, when nuget.org cannot be asked. A pull request that changes no package input passes it without asking nuget.org.
-2. Merge the pull request. A merge to `main` that touches the package's inputs (or `.github/workflows/publish-aspnetcore.yml` or `.github/scripts/check-package-version.mjs`) runs `.github/workflows/publish-aspnetcore.yml`, which builds and tests `src/DM-Auth.sln` in Release, packs the package and asks nuget.org whether it has the version. It publishes only a version nuget.org does not have, through [nuget.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), from a job that runs in the GitHub environment `nuget`. No API key is stored in the repository or the environment.
+2. Merge the pull request. A merge to `main` that touches the package's inputs (or `.github/workflows/publish-aspnetcore.yml` or `.github/scripts/check-package-version.mjs`) runs `.github/workflows/publish-aspnetcore.yml`, which first asks nuget.org whether it has the version and then, whatever the answer, builds and tests `src/DM-Auth.sln` in Release and packs the package. It publishes only a version nuget.org does not have, through [nuget.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), from a job that runs in the GitHub environment `nuget`. No API key is stored in the repository or the environment.
 3. After the push, the workflow records the release: it creates the tag `aspnetcore-v<version>` at the run's commit and a GitHub release with generated notes. The tag and the release trigger nothing.
 
 A published version can be unlisted on nuget.org but never deleted ([Microsoft Learn: Deleting packages](https://learn.microsoft.com/nuget/nuget-org/policies/deleting-packages)), so a merge of a new `<Version>` is permanent. A bad release is unlisted and followed by a higher version.
@@ -415,6 +415,8 @@ Both must exist before the first merge that publishes:
    - Repository: `dm-auth`
    - Workflow File: `publish-aspnetcore.yml` (the file name only, without `.github/workflows/`)
    - Environment: `nuget`
+
+   Select one scope, **Push new packages and package versions**, and leave the scopes for unlisting or relisting and for staging unselected: the workflow only pushes, and a version is unlisted by hand. Set the glob pattern to `DMAuth.AspNetCore`. The scopes decide which publishing actions the policy allows and the glob pattern decides which packages it applies to ([Microsoft Learn: Trusted Publishing on nuget.org, Select Scopes](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing#select-scopes)). A policy applies to all packages its owner owns ([Microsoft Learn: Trusted Publishing on nuget.org, Policy Ownership](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing#policy-ownership)), so the glob pattern `DMAuth.AspNetCore` keeps this workflow from pushing any other package the owner has.
 2. On GitHub, in the repository's **Settings**, **Environments**, create the environment `nuget` with deployment branches limited to `main` (**Selected branches and tags**, one rule: `main`) and no required reviewer. In it, add the environment secret `NUGET_USER` holding the nuget.org profile name (the username, not the e-mail address) of the package's owner.
 
 ## Configuration
