@@ -1,0 +1,82 @@
+{
+  "id": "20261221-2010-aspnetcore-logout-csrf",
+  "name": "aspnetcore-logout-csrf",
+  "scope": "small",
+  "branchType": "fix",
+  "status": "WRAPPED",
+  "started": "2026-12-21T20:10:47Z",
+  "ended": "2026-12-21T21:11:06Z",
+  "integration": "pr",
+  "pushed": true,
+  "criteria": [
+    "C1. `DmAuthLogoutEndpoint.HandleAsync` answers 400 Bad Request with the JSON body `{\"message\": \"The X-Requested-With header is missing or invalid.\"}` whenever the request does not carry exactly one `X-Requested-With` value equal ordinally to `XMLHttpRequest`, and in that case never calls `IDmAuthSignOut.SignOutAsync`; the header is checked before the session, so a request with neither header nor session also gets 400. With the header its behaviour is unchanged: 204 No Content when a session was ended, 401 Unauthorized with no body when there was none.",
+    "C2. `DmAuthEndpointRouteBuilderExtensionsTests` has tests in the file's `MethodName_Scenario_ExpectedResult` form in which a signed-in client posts `/auth/logout` (a) without the header, (b) with the value `xmlhttprequest`, and (c) with two `XMLHttpRequest` values; each gets 400 with the C1 message, the response deletes no session cookie, and afterwards the session is still signed in and its refresh token is not revoked (observed through the app, for example by reading the session's refresh token again and exchanging it at DM Auth's `/connect/token`). Red step: the missing-header test, run against the base `DmAuthLogoutEndpoint.cs`, fails because the endpoint answers 204; the report names the command and the failure.",
+    "C3. `PostLogoutAsync` sends `X-Requested-With: XMLHttpRequest`, and `Logout_WhenSignedIn_Returns204AndDeletesSessionCookie`, `Logout_WhenSignedIn_RevokesRefreshToken` and `Logout_WhenNotSignedIn_Returns401` pass with it unchanged in what they assert; a further test pins the order in C1: no header and no session gives 400 with the C1 message.",
+    "C4. The XML documentation of `DmAuthLogoutEndpoint` (summary and `<returns>`) and of `DmAuthEndpointRouteBuilderExtensions.MapDmAuthEndpoints` (its logout sentence at lines 21-23) states the header requirement and the 400, in the repository's two-tab `///` description form.",
+    "C5. The sample's sign-out script in `samples/DMAuth.AspNetCore.Sample/HomePage.cs` sends `X-Requested-With: XMLHttpRequest` on its `fetch` POST, and its comment says why.",
+    "C6. The root `README.md` DMAuth.AspNetCore section (the `POST /auth/logout` bullet at line 364) and `src/DMAuth.AspNetCore/README.md` (line 49) state that the endpoint requires `X-Requested-With: XMLHttpRequest` and answers 400 without it, and that an app mapping its own logout endpoint over `IDmAuthSignOut` owns its own CSRF guard.",
+    "C7. `<Version>` in `src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj` is `0.2.0` (E1); no other package property changes.",
+    "C8. On the final tree, `dotnet build src/DM-Auth.sln --no-incremental` reports 0 warnings and 0 errors (0 and 0 at base, measured this session), and `dotnet test tests/DMAuth.Tests.Integration/DMAuth.Tests.Integration.csproj --no-build --filter \"FullyQualifiedName~DMAuth.Tests.Integration.AspNetCore\"` passes with more than the 50 tests it passed at base (measured this session); `dotnet test src/DM-Auth.sln --no-build` after that build exits 0, or fails only on the known `RateLimitingSettingsTests` flake (backlog, 20261205-0132-client-registration-consistency), in which case the run is repeated and the report says so.",
+    "C9. `.sir/backlog.md` row :133 (the package logout CSRF row) is removed and row :136 (license) is reworded to bump `<Version>` to the version after 0.2.0 rather than to 0.1.1, by the orchestrator at Gate 3.",
+    "C10. The root `README.md` custom-logout example over `IDmAuthSignOut` (lines 369-379) refuses with 400 a request that does not carry exactly one `X-Requested-With` value equal ordinally to `XMLHttpRequest`, before calling `SignOutAsync`, still signs out at `/account/sign-out` otherwise, and compiles in a minimal-API app; nothing outside README.md changes in that round (added at Gate 3 for the contract-gap fix-now, revision round 1)."
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Requiring X-Requested-With makes POST /auth/logout answer 400 to callers that post without it, a breaking change to the published DMAuth.AspNetCore 0.1.0, and the change reaches nuget.org only when <Version> changes. Which version does this session set?",
+      "reason": "external-contract",
+      "resolved": true,
+      "answer": "0.2.0, published on merge; backlog row :136 (license) is reworded to bump to the version after this one.",
+      "options": [
+        {
+          "summary": "Bump <Version> to 0.2.0, so the merge publishes it, and rewrite backlog row :136 (license) to bump to the version after this one",
+          "rationale": "Callers that post without the header now get 400, a breaking change that a pre-1.0 minor bump signals; publishing now means DM Fitness (row :132) adopts the guarded package rather than 0.1.0.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj",
+              ".sir/backlog.md"
+            ]
+          }
+        },
+        {
+          "summary": "Bump <Version> to 0.1.1, and rewrite row :136 to bump to 0.1.2",
+          "rationale": "A patch number, treating the guard as a security fix rather than an API change.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj"
+            ]
+          }
+        },
+        {
+          "summary": "Leave <Version> at 0.1.0; the guard ships with the license session's bump (row :136)",
+          "rationale": "No publish from this merge; nuget.org keeps the unguarded 0.1.0 until then.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              ".sir/backlog.md"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "b1d19388-b288-449f-b07b-4832a0171592",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-21T20:10:47Z",
+      "ended": "2026-12-21T21:11:06Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 2,
+    "escalationsRaised": 1,
+    "reviewRounds": 1
+  }
+}

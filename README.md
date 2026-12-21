@@ -361,13 +361,22 @@ app.MapDmAuthEndpoints();
 Both allow anonymous access, so an app's fallback authorization policy cannot turn them into challenges:
 
 - `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
-- `POST /auth/logout` signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session. Because it answers 204, call it from script and reload the page: a plain form post leaves the page unchanged.
+- `POST /auth/logout` requires the header `X-Requested-With: XMLHttpRequest`, exactly one value matched case-sensitively, as its guard against cross-site request forgery: the endpoint reads no body, so nothing else forces a CORS preflight, and a page on another origin cannot send a custom header unless the app's CORS policy admits it. It checks the header before the session: without it, it answers `400 Bad Request` with `{"message": "The X-Requested-With header is missing or invalid."}` and leaves any session intact. With it, it signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session. Because it answers 204, call it from script, sending the header, and reload the page: a plain form post leaves the page unchanged.
 
-An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out and `false` when the request has no session:
+An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out and `false` when the request has no session. `IDmAuthSignOut` checks no header, so such an endpoint owns its own CSRF guard:
 
 ```csharp
 app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut signOut, CancellationToken cancellationToken) =>
-	await signOut.SignOutAsync(httpContext, cancellationToken) ? Results.Redirect("/") : Results.Unauthorized());
+{
+	var requestedWith = httpContext.Request.Headers.XRequestedWith;
+
+	if (requestedWith.Count != 1 || !string.Equals(requestedWith[0], "XMLHttpRequest", StringComparison.Ordinal))
+	{
+		return Results.BadRequest();
+	}
+
+	return await signOut.SignOutAsync(httpContext, cancellationToken) ? Results.Redirect("/") : Results.Unauthorized();
+});
 ```
 
 ### What Sign-Out Does

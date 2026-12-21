@@ -24,6 +24,12 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 {
 	private const string RefreshTokenPath = "/test/refresh-token";
 
+	private const string RequestedWithHeaderName = "X-Requested-With";
+
+	private const string RequestedWithHeaderValue = "XMLHttpRequest";
+
+	private const string InvalidRequestedWithMessage = "The X-Requested-With header is missing or invalid.";
+
 	[Fact]
 	public async Task Login_WhenSignedOut_ChallengesDmAuth()
 	{
@@ -143,16 +149,9 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 
 		// Act
 		using var logout = await PostLogoutAsync(host);
-		using var refresh = await host.Browser.PostAsync(
-			new Uri($"{ClientAppHost.DmAuthOrigin}/connect/token"),
-			new FormUrlEncodedContent(
-			[
-				new("grant_type", "refresh_token"),
-				new("refresh_token", refreshToken),
-				new("client_id", host.Account.OAuthClientId),
-				new("client_secret", host.Account.ClientSecret),
-			]),
-			TestCancellationToken);
+		using var refresh = await ExchangeRefreshTokenAsync(
+			host,
+			refreshToken);
 
 		// Assert
 		logout.StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -183,6 +182,81 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 		(await response.Content.ReadAsStringAsync(TestCancellationToken)).Should().BeEmpty();
 	}
 
+	[Fact]
+	public async Task Logout_WithoutRequestedWithHeader_Returns400AndKeepsSession()
+	{
+		// Arrange
+		await using var host = await StartSignedInHostAsync();
+		var refreshToken = await ReadRefreshTokenAsync(host);
+
+		// Act
+		using var response = await SendLogoutAsync(
+			host,
+			[]);
+
+		// Assert
+		await AssertRefusedAndSessionKeptAsync(
+			host,
+			response,
+			refreshToken);
+	}
+
+	[Fact]
+	public async Task Logout_WithLowercaseRequestedWithHeader_Returns400AndKeepsSession()
+	{
+		// Arrange
+		await using var host = await StartSignedInHostAsync();
+		var refreshToken = await ReadRefreshTokenAsync(host);
+
+		// Act
+		using var response = await SendLogoutAsync(
+			host,
+			["xmlhttprequest"]);
+
+		// Assert
+		await AssertRefusedAndSessionKeptAsync(
+			host,
+			response,
+			refreshToken);
+	}
+
+	[Fact]
+	public async Task Logout_WithTwoRequestedWithHeaderValues_Returns400AndKeepsSession()
+	{
+		// Arrange
+		await using var host = await StartSignedInHostAsync();
+		var refreshToken = await ReadRefreshTokenAsync(host);
+
+		// Act
+		using var response = await SendLogoutAsync(
+			host,
+			[RequestedWithHeaderValue, RequestedWithHeaderValue]);
+
+		// Assert
+		await AssertRefusedAndSessionKeptAsync(
+			host,
+			response,
+			refreshToken);
+	}
+
+	// The header is checked before the session, so a request carrying neither is refused for the
+	// header rather than answered 401.
+	[Fact]
+	public async Task Logout_WithoutRequestedWithHeaderWhenNotSignedIn_Returns400()
+	{
+		// Arrange
+		await using var host = await StartHostAsync();
+
+		// Act
+		using var response = await SendLogoutAsync(
+			host,
+			[]);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		(await ReadMessageAsync(response)).Should().Be(InvalidRequestedWithMessage);
+	}
+
 	private static void MapEndpoints(WebApplication app)
 	{
 		app.MapDmAuthEndpoints();
@@ -206,6 +280,38 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 					&& setCookie.Expires is { } expires
 					&& expires < DateTimeOffset.UtcNow);
 
+	private async Task AssertRefusedAndSessionKeptAsync(
+		ClientAppHost host,
+		HttpResponseMessage response,
+		string refreshToken)
+	{
+		response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+		(await ReadMessageAsync(response)).Should().Be(InvalidRequestedWithMessage);
+		DeletesSessionCookie(response).Should().BeFalse();
+
+		// The session still authenticates the app and still holds the same refresh token, which
+		// DM Auth still exchanges because nothing revoked it.
+		(await ReadRefreshTokenAsync(host)).Should().Be(refreshToken);
+		using var refresh = await ExchangeRefreshTokenAsync(
+			host,
+			refreshToken);
+		refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	private Task<HttpResponseMessage> ExchangeRefreshTokenAsync(
+		ClientAppHost host,
+		string refreshToken) =>
+		host.Browser.PostAsync(
+			new Uri($"{ClientAppHost.DmAuthOrigin}/connect/token"),
+			new FormUrlEncodedContent(
+			[
+				new("grant_type", "refresh_token"),
+				new("refresh_token", refreshToken),
+				new("client_id", host.Account.OAuthClientId),
+				new("client_secret", host.Account.ClientSecret),
+			]),
+			TestCancellationToken);
+
 	private Task<HttpResponseMessage> GetAppAsync(
 		ClientAppHost host,
 		string appPathAndQuery) =>
@@ -214,10 +320,16 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 			TestCancellationToken);
 
 	private Task<HttpResponseMessage> PostLogoutAsync(ClientAppHost host) =>
-		host.Browser.PostAsync(
-			new Uri(ClientAppHost.AppOrigin + DmAuthDefaults.LogoutPath),
-			content: null,
-			TestCancellationToken);
+		SendLogoutAsync(
+			host,
+			[RequestedWithHeaderValue]);
+
+	private async Task<string?> ReadMessageAsync(HttpResponseMessage response)
+	{
+		var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestCancellationToken);
+
+		return body.GetProperty("message").GetString();
+	}
 
 	private async Task<string> ReadRefreshTokenAsync(ClientAppHost host)
 	{
@@ -230,6 +342,27 @@ public class DmAuthEndpointRouteBuilderExtensionsTests(IntegrationTestFactory fa
 		refreshToken.Should().NotBeNullOrEmpty();
 
 		return refreshToken!;
+	}
+
+	// An empty list sends no X-Requested-With header; otherwise the header carries every value given.
+	private async Task<HttpResponseMessage> SendLogoutAsync(
+		ClientAppHost host,
+		IReadOnlyList<string> requestedWithValues)
+	{
+		using var request = new HttpRequestMessage(
+			HttpMethod.Post,
+			new Uri(ClientAppHost.AppOrigin + DmAuthDefaults.LogoutPath));
+
+		if (requestedWithValues.Count > 0)
+		{
+			request.Headers.Add(
+				RequestedWithHeaderName,
+				requestedWithValues);
+		}
+
+		return await host.Browser.SendAsync(
+			request,
+			TestCancellationToken);
 	}
 
 	private Task<ClientAppHost> StartHostAsync() =>

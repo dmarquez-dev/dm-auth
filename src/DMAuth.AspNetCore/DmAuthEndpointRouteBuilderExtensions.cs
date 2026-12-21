@@ -18,9 +18,12 @@ public static class DmAuthEndpointRouteBuilderExtensions
 	///		<c>\</c>; anything else resolves to <c>/</c>. A signed-in user is redirected there at
 	///		once; anyone else is challenged to sign in at DM Auth and redirected there after the
 	///		callback.
-	///		The logout endpoint reads no body, ends the session through <see cref="IDmAuthSignOut"/>,
-	///		and answers <c>204 No Content</c>, or <c>401 Unauthorized</c> with no body when the
-	///		request carried no session.
+	///		The logout endpoint reads no body and requires the header
+	///		<c>X-Requested-With: XMLHttpRequest</c>, exactly one value matched ordinally, as its guard
+	///		against cross-site request forgery. It checks the header before the session: without it,
+	///		it answers <c>400 Bad Request</c> and leaves any session as it was; with it, it ends the
+	///		session through <see cref="IDmAuthSignOut"/> and answers <c>204 No Content</c>, or
+	///		<c>401 Unauthorized</c> with no body when the request carried no session.
 	/// </summary>
 	/// <param name="endpoints">
 	///		The route builder to map the endpoints on.
