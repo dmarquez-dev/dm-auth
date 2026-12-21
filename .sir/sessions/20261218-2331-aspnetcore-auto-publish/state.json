@@ -1,0 +1,72 @@
+{
+  "session": "20261218-2331-aspnetcore-auto-publish",
+  "updatedAt": "2026-12-21T18:35:01Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261218-2331-aspnetcore-auto-publish",
+  "branch": "ci/aspnetcore-auto-publish",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 408 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 380 (DMAuth.Tests.Integration.dll)"
+    },
+    {
+      "command": "dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o <scratch>",
+      "runnable": true,
+      "probe": "Successfully created package '...\\pack-probe\\DMAuth.AspNetCore.0.1.0.nupkg'."
+    },
+    {
+      "command": "dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version",
+      "runnable": true,
+      "probe": "0.1.0, exit=0"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": false,
+      "probe": "re-probed at 694a20e in the worktree: 'eslint' is not recognized as an internal or external command, exit=1 (the worktree has no src/DMAuth.Client/node_modules)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client test",
+      "runnable": false,
+      "probe": "re-probed at 694a20e in the worktree: 'vitest' is not recognized as an internal or external command, exit=1 (the worktree has no src/DMAuth.Client/node_modules)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "startRef": "b53592bfe2ce6ca840d9036f6e88667e9ebb898b", "model": "opus", "revisionRounds": 0, "commit": "5a360766cd475f18f4d4ae685cb50d65161e4b67" },
+    { "id": "T2", "status": "done", "startRef": "b53592bfe2ce6ca840d9036f6e88667e9ebb898b", "model": "opus", "revisionRounds": 1, "commit": "0271f66f32ad98bafc40850fb7262080d245b1ba", "note": "Revision round 1 is a Gate 3 fix-now (the header comment's step order, first seen at Gate 3), revising a task that was done at cb92d9d; committed as 0271f66." },
+    { "id": "T3", "status": "done", "startRef": "b53592bfe2ce6ca840d9036f6e88667e9ebb898b", "model": "opus", "revisionRounds": 0, "commit": "df313867ce230a7d7d973160e9279826b0aa01fa" },
+    { "id": "T4", "status": "done", "startRef": "b53592bfe2ce6ca840d9036f6e88667e9ebb898b", "model": "opus", "revisionRounds": 2, "commit": "34d647781536ed9f8df094b52c1c3f731dd923be", "note": "Revision round 2 is a Gate 3 fix-now (T4 A1 and the README policy scope gap first seen at Gate 3), revising a task that was done at 694a20e; committed as a7955b7, whose message was then amended to 34d6477 (same tree) because it said the workflow changed." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How is the DMAuth.AspNetCore version chosen when publishing automatically from main?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Gate 1: the version is the csproj <Version>, chosen by hand in the PR; merging a version nuget.org does not have publishes it; a pull-request check fails when the shipped package changed but its <Version> is already on nuget.org.",
+      "options": [
+        {
+          "summary": "csproj <Version> bump in the PR",
+          "rationale": "The project already sets its own Version; a merge of a new version publishes it, a PR check refuses a changed package at an already-published version.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj:16"] }
+        },
+        {
+          "summary": "release-please release PRs with conventional commits and a CHANGELOG",
+          "rationale": "Automates version and changelog, but needs a GitHub App or PAT so the release PR runs Build and Test.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "Auto-computed PATCH per change from commit count",
+          "rationale": "No hand bump, but versions jump by unrelated commits and carry no semantic meaning.",
+          "evidence": { "kind": "repo", "sources": [".github/scripts/compute-version.mjs", ".github/workflows/ci-cd.yml:73-99"] }
+        }
+      ]
+    }
+  ],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 1, "reviewRounds": 3 }
+}

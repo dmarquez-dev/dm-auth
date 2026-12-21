@@ -1,25 +1,45 @@
-# Publishes the DMAuth.AspNetCore package to nuget.org when a release tag aspnetcore-v<version> is
-# pushed, and on nothing else: no pull request, branch push or start by hand runs it. <version> is the
-# Version property of src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj, and the run is refused before it
-# builds anything when the pushed tag names any other version (.github/scripts/check-package-tag.mjs).
-# It then builds and tests src/DM-Auth.sln in Release, packs the package and pushes it with the API key
-# held in the repository secret NUGET_API_KEY, which reaches only the push step, through its env.
-# The CI/CD workflow does not run for a tag push, so a release tag never starts a package or deploy job.
+# Publishes the DMAuth.AspNetCore package to nuget.org. It runs on a push to main that touches the
+# package's inputs (src/DMAuth.AspNetCore/**, Directory.Build.props, this workflow or
+# .github/scripts/check-package-version.mjs), and by hand (workflow_dispatch).
+# The build job, with read-only permissions (contents: read), first asks
+# .github/scripts/check-package-version.mjs whether nuget.org already has the
+# <Version> of src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj. If that step fails, as it does on
+# any script exit status other than 0 or 2, the job ends there, before anything is built. Otherwise
+# it builds and tests src/DM-Auth.sln in Release, packs the package and uploads the .nupkg as a run
+# artifact, whatever the answer was; only the publish job's condition reads the answer.
+# The publish job runs only on refs/heads/main and only for a version nuget.org lacks, in the GitHub
+# environment nuget. It signs in through nuget.org Trusted Publishing, which trades the job's OIDC
+# token for a short-lived API key, pushes the .nupkg with --skip-duplicate, and then records the tag
+# aspnetcore-v<version> at the run's commit and a GitHub release with generated notes. The tag
+# records what shipped and triggers nothing.
+# A run whose version is already on nuget.org still builds, tests, packs and uploads, but pushes
+# nothing and creates no tag and no release. A run by hand on any ref other than main also asks
+# nuget.org first and fails if that step fails; otherwise it builds, tests, packs and uploads
+# whatever the answer, and skips the publish job.
 
 name: Publish DMAuth.AspNetCore
 
 on:
   push:
-    tags:
-      - 'aspnetcore-v*'
+    branches:
+      - main
+    paths:
+      - 'src/DMAuth.AspNetCore/**'
+      - 'Directory.Build.props'
+      - '.github/workflows/publish-aspnetcore.yml'
+      - '.github/scripts/check-package-version.mjs'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Publish DMAuth.AspNetCore to nuget.org
+  build:
+    name: Build, test and pack DMAuth.AspNetCore
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      published: ${{ steps.version.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,14 +50,25 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Each assignment is a statement of its own, so the step stops when dotnet or the script fails.
-      # DOTNET_NOLOGO keeps the first-run banner out of the version dotnet msbuild prints.
-      - name: Check the tag against the package version
+      # Reads the csproj <Version> and asks nuget.org whether it has it. DOTNET_NOLOGO keeps the
+      # first-run banner out of the version dotnet msbuild prints. The script exits 0 when the version
+      # is absent (published=false) and 2 when it is present (published=true); "|| status=$?" keeps
+      # bash -e from ending the step on 2, and any other status fails the step, so nothing publishes.
+      - name: Check whether nuget.org has the package version
+        id: version
         env:
           DOTNET_NOLOGO: 'true'
         run: |
           package_version="$(dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version)"
-          node .github/scripts/check-package-tag.mjs "$GITHUB_REF_NAME" "$package_version"
+          status=0
+          node .github/scripts/check-package-version.mjs DMAuth.AspNetCore "$package_version" || status=$?
+          case "$status" in
+            0) published=false ;;
+            2) published=true ;;
+            *) exit "$status" ;;
+          esac
+          echo "version=${package_version}" >> "$GITHUB_OUTPUT"
+          echo "published=${published}" >> "$GITHUB_OUTPUT"
 
       - name: Build with dotnet
         run: dotnet build src/DM-Auth.sln -c Release
@@ -48,7 +79,57 @@ jobs:
       - name: Pack DMAuth.AspNetCore
         run: dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o "$RUNNER_TEMP/aspnetcore-package"
 
+      # The publish job pushes this .nupkg, the one built and tested here, rather than building again.
+      # The artifact keeps the default retention, so re-running the failed publish job can download it.
+      - name: Upload the package for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aspnetcore-package
+          path: ${{ runner.temp }}/aspnetcore-package/*.nupkg
+          if-no-files-found: error
+
+  # Runs only on main and only for a version nuget.org lacks; the environment nuget also limits its
+  # deployments to main. Only this job holds id-token: write, for Trusted Publishing, and
+  # contents: write, for the tag and the release. It neither checks out nor builds the repository.
+  publish:
+    name: Publish DMAuth.AspNetCore to nuget.org
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+      contents: write
+    concurrency:
+      group: publish-aspnetcore
+      cancel-in-progress: false
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aspnetcore-package
+          path: ${{ runner.temp }}/aspnetcore-package
+
+      # Trusted Publishing: trades the job's OIDC token for a short-lived nuget.org API key. user is
+      # the nuget.org profile name of the package's owner, held in the environment nuget.
+      - name: Sign in to nuget.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # --skip-duplicate makes the push a no-op when nuget.org already has the version, as on a
+      # re-run of this job after its release step failed.
       - name: Push the package to nuget.org
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: dotnet nuget push "$RUNNER_TEMP/aspnetcore-package/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+          NUGET_TEMPORARY_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "$RUNNER_TEMP/aspnetcore-package/*.nupkg" --api-key "$NUGET_TEMPORARY_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      # Runs only after the push succeeded. gh creates the tag aspnetcore-v<version> at the run's
+      # commit together with the release; GH_REPO names the repository, since the job has no checkout.
+      - name: Record the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PACKAGE_VERSION: ${{ needs.build.outputs.version }}
+        run: gh release create "aspnetcore-v${PACKAGE_VERSION}" --target "$GITHUB_SHA" --generate-notes
