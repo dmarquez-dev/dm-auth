@@ -189,10 +189,97 @@ public class DmAuthServiceCollectionExtensionsTests
 		message.Should().NotContain(ValidClientSecret);
 	}
 
-	private static ServiceProvider BuildProvider()
+	[Fact]
+	public void AddDmAuth_WithEmptySessionCookieName_UsesDefaultCookieName()
+	{
+		// Arrange
+		using var provider = BuildProvider(options =>
+			options.SessionCookieName = "");
+
+		// Act
+		var cookieOptions = provider
+			.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+			.Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+		// Assert
+		cookieOptions.Cookie.Name.Should().Be("DMAuth.AspNetCore.Session");
+	}
+
+	[Fact]
+	public void AddDmAuth_WithRequireSecureCookies_SetsAlwaysSecurePolicyOnSessionCookie()
+	{
+		// Arrange
+		using var provider = BuildProvider(options =>
+			options.RequireSecureCookies = true);
+
+		// Act
+		var cookieOptions = provider
+			.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+			.Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+		// Assert
+		cookieOptions.Cookie.SecurePolicy.Should().Be(CookieSecurePolicy.Always);
+	}
+
+	[Theory]
+	[InlineData(" ")]
+	[InlineData("my cookie")]
+	[InlineData("a;b")]
+	[InlineData("a=b")]
+	public void AddDmAuth_WithInvalidSessionCookieName_ThrowsInvalidOperationExceptionNamingSetting(string sessionCookieName)
+	{
+		// Arrange
+		var services = new ServiceCollection();
+
+		// Act
+		var addDmAuth = () =>
+			services.AddDmAuth(options =>
+			{
+				ConfigureValid(options);
+				options.SessionCookieName = sessionCookieName;
+			});
+
+		// Assert
+		addDmAuth.Should().Throw<InvalidOperationException>()
+			.Which.Message.Should().Contain("SessionCookieName");
+	}
+
+	[Theory]
+	[InlineData("//evil.example")]
+	[InlineData("/\\evil.example")]
+	[InlineData("ftp://files.example/")]
+	[InlineData("relative/path")]
+	public void AddDmAuth_WithInvalidSignInFailureRedirectUri_ThrowsInvalidOperationExceptionNamingSetting(string signInFailureRedirectUri)
+	{
+		// Arrange
+		var services = new ServiceCollection();
+
+		// Act
+		var addDmAuth = () =>
+			services.AddDmAuth(options =>
+			{
+				ConfigureValid(options);
+				options.SignInFailureRedirectUri = signInFailureRedirectUri;
+			});
+
+		// Assert
+		addDmAuth.Should().Throw<InvalidOperationException>()
+			.Which.Message.Should().Contain("SignInFailureRedirectUri");
+	}
+
+	private static ServiceProvider BuildProvider() =>
+		BuildProvider(options =>
+		{
+		});
+
+	private static ServiceProvider BuildProvider(Action<DmAuthOptions> configureOptions)
 	{
 		var services = new ServiceCollection();
-		services.AddDmAuth(ConfigureValid);
+		services.AddDmAuth(options =>
+		{
+			ConfigureValid(options);
+			configureOptions(options);
+		});
 
 		return services.BuildServiceProvider();
 	}

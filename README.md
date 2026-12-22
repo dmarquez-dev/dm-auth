@@ -293,7 +293,7 @@ DM Auth implements the Authorization Code flow with PKCE (RFC 7636):
 
 ## ASP.NET Core Client Package (DMAuth.AspNetCore)
 
-`DMAuth.AspNetCore` is a NuGet package that signs the users of a server-rendered ASP.NET Core app in with DM Auth, as a confidential client. It registers cookie authentication and the OpenID Connect handler (Authorization Code + PKCE), keeps the session in a cookie on the app, refreshes the access token when it expires, and revokes the refresh token at sign-out. Its source is `src/DMAuth.AspNetCore/`; [the sample app](samples/DMAuth.AspNetCore.Sample/README.md) (`samples/DMAuth.AspNetCore.Sample/README.md`) runs it against a local DM Auth.
+`DMAuth.AspNetCore` is a NuGet package that signs the users of an ASP.NET Core app in with DM Auth, as a confidential client. It registers cookie authentication and the OpenID Connect handler (Authorization Code + PKCE), keeps the session in a cookie on the app, refreshes the access token when it expires, and revokes the refresh token at sign-out. Its source is `src/DMAuth.AspNetCore/`; [the sample app](samples/DMAuth.AspNetCore.Sample/README.md) (`samples/DMAuth.AspNetCore.Sample/README.md`) runs it against a local DM Auth.
 
 ### Register the Client at DM Auth
 
@@ -348,7 +348,58 @@ In Key Vault the secret is named `DmAuth--ClientSecret`, which maps to `DmAuth:C
 
 `AddDmAuth` validates the options inside the call: a missing, empty or whitespace `Authority`, `ClientId` or `ClientSecret`, or an `Authority` that is not an absolute `https` URI, throws an `InvalidOperationException` naming the property, so a bad configuration fails startup rather than the first sign-in. No exception message or log line contains the secret.
 
-`Authority` is DM Auth's issuer URL. The session cookie is named `DMAuth.AspNetCore.Session`, so it does not collide with DM Auth's own cookie on `localhost`.
+`Authority` is DM Auth's issuer URL.
+
+### Optional Settings
+
+Four more options change the package's defaults. An app that sets none of them keeps the default column:
+
+| Option | Default | When set |
+|---|---|---|
+| `SessionCookieName` | unset: the session cookie is named `DMAuth.AspNetCore.Session`, which does not collide with DM Auth's own cookie on `localhost` | renames the session cookie to this value |
+| `RequireSecureCookies` | `false`: the session, correlation and nonce cookies follow the request (`SameAsRequest`), so they are Secure over https only | `true`: all three cookies are always Secure, over http too |
+| `SignInFailureRedirectUri` | unset: a failed sign-in callback surfaces as the OpenID Connect handler's exception, as in 0.2.0 | a denied or failed sign-in callback (`/signin-oidc`) is redirected to this value, with nothing appended, and logged as a warning |
+| `ApiMode` | `false`: an unauthenticated request to a protected endpoint gets the OpenID Connect challenge, a redirect to DM Auth, and a forbidden one the cookie handler's access-denied redirect | `true`: those requests get 401 and 403 instead of a redirect, except that a request whose session refresh was unavailable gets 503 (see [API Mode](#api-mode)) |
+
+The package does not read the host environment. An app that wants Secure cookies everywhere except in development says so from its own environment check, inside the `AddDmAuth` call:
+
+```csharp
+options.RequireSecureCookies = !builder.Environment.IsDevelopment();
+options.SignInFailureRedirectUri = "/sign-in-failed";
+```
+
+`AddDmAuth` validates these options too, and an invalid one throws the same `InvalidOperationException` naming the property. A null or empty value counts as unset.
+
+- `SessionCookieName` must be a valid cookie name: printable ASCII with no space and none of `( ) < > @ , ; : \ " / [ ] ? = { }`.
+- `SignInFailureRedirectUri` must be an absolute `http` or `https` URI, or a local path: `/` itself, or a `/` followed by neither `/` nor `\`, with no control character. Any other value, such as `//host` or `relative/path`, fails startup.
+
+#### API Mode
+
+With `ApiMode` set to `true`, the app answers status codes that a script can read, with an `application/problem+json` body and no redirect:
+
+| Request | Status | `title` |
+|---|---|---|
+| unauthenticated, to a protected endpoint | 401 | `Sign-in is required.` |
+| signed in but forbidden | 403 | `Access is denied.` |
+
+The exception to the 401 is a request whose session refresh was unavailable: it answers 503 (see [Session Refresh](#session-refresh)).
+
+`GET /auth/login` still redirects to DM Auth, so send the browser there to sign the user in.
+
+### Session Refresh
+
+On each request the session cookie authenticates, the package compares the session's saved `expires_at` with the current time. When it has passed, the package redeems the refresh token at DM Auth, saves the new tokens and reissues the session cookie. A session whose `expires_at` is missing or unreadable counts as expired and refreshes too. When DM Auth's answer carries no usable `expires_in`, the package saves an `expires_at` 5 minutes ahead.
+
+A refresh that does not succeed is either refused or unavailable:
+
+| Outcome | When | What happens |
+|---|---|---|
+| Refused | DM Auth answers the refresh with 400 or 401, or the session has no refresh token | The session ends: the cookie is deleted and the request is unauthenticated, so a protected endpoint redirects to DM Auth, or answers 401 in API mode. |
+| Unavailable | DM Auth cannot be reached, its discovery document cannot be read, the 10-second timeout elapses, or DM Auth answers the refresh with any other status or a malformed answer | The cookie is kept and only this request is unauthenticated. A challenge in it answers 503 `application/problem+json` titled `The session could not be refreshed.`, with or without API mode and with no redirect. An endpoint that allows anonymous access runs as for an anonymous user. The next request refreshes again. |
+
+Concurrent requests that carry the same refresh token share one refresh: DM Auth receives one call, and every waiting request gets its outcome. A request that is aborted while it waits does not end the refresh for the others. A request that still carries the old cookie within 30 seconds after a successful refresh reuses its result, unless the same process has signed the session out since. A refused or unavailable outcome is not kept for later requests.
+
+The shared refresh is held in process memory, keyed by a SHA-256 hash of the refresh token and never by the token itself, so several instances of an app do not share it. Even on a single instance, an old cookie that arrives after those 30 seconds, or after that sign-out, starts a new refresh with a spent refresh token. With several instances, the same happens when two of them refresh the same session at the same moment, or when an old cookie reaches a second instance after the first has already refreshed. DM Auth refuses a spent token, and its refresh token reuse detection (see [Security](#security)) can then end the session.
 
 ### Endpoints (Opt-In)
 
@@ -360,10 +411,10 @@ app.MapDmAuthEndpoints();
 
 Both allow anonymous access, so an app's fallback authorization policy cannot turn them into challenges:
 
-- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
-- `POST /auth/logout` requires the header `X-Requested-With: XMLHttpRequest`, exactly one value matched case-sensitively, as its guard against cross-site request forgery: the endpoint reads no body, so nothing else forces a CORS preflight, and a page on another origin cannot send a custom header unless the app's CORS policy admits it. It checks the header before the session: without it, it answers `400 Bad Request` with `{"message": "The X-Requested-With header is missing or invalid."}` and leaves any session intact. With it, it signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session. Because it answers 204, call it from script, sending the header, and reload the page: a plain form post leaves the page unchanged.
+- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. While the session's refresh is unavailable it answers 503, like any other challenge (see [Session Refresh](#session-refresh)). Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
+- `POST /auth/logout` requires the header `X-Requested-With: XMLHttpRequest`, exactly one value matched case-sensitively, as its guard against cross-site request forgery: the endpoint reads no body, so nothing else forces a CORS preflight, and a page on another origin cannot send a custom header unless the app's CORS policy admits it. It checks the header before the session: without it, it answers `400 Bad Request` with `{"message": "The X-Requested-With header is missing or invalid."}` and leaves any session intact. With it, it signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session or its refresh was refused. A request whose refresh is unavailable is still signed out, with 204. Because it answers 204, call it from script, sending the header, and reload the page: a plain form post leaves the page unchanged.
 
-An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out and `false` when the request has no session. `IDmAuthSignOut` checks no header, so such an endpoint owns its own CSRF guard:
+An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out, including while the refresh is unavailable, and `false` when the request has no session or its refresh was refused. `IDmAuthSignOut` checks no header, so such an endpoint owns its own CSRF guard:
 
 ```csharp
 app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut signOut, CancellationToken cancellationToken) =>
@@ -381,7 +432,9 @@ app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut 
 
 ### What Sign-Out Does
 
-Sign-out ends the app's session and revokes the refresh token: it deletes the session cookie, then revokes the saved refresh token at DM Auth's revocation endpoint. A revocation DM Auth refuses, or that fails or times out, is logged as a warning and sign-out still succeeds, because the cookie is already gone.
+Sign-out ends the app's session and revokes the refresh token: it deletes the session cookie, drops the refresh result this process still holds for the session (see [Session Refresh](#session-refresh)), then revokes the saved refresh token at DM Auth's revocation endpoint. A revocation DM Auth refuses, or that fails or times out, is logged as a warning and sign-out still succeeds, because the cookie is already gone.
+
+Sign-out also works while the session's refresh is unavailable, for example when DM Auth cannot be reached: it still deletes the session cookie and attempts the revocation, and `POST /auth/logout` answers 204.
 
 The user's DM Auth session survives sign-out, because DM Auth has no end_session endpoint. Signing in to the app again goes back to DM Auth, which may answer without a login prompt.
 

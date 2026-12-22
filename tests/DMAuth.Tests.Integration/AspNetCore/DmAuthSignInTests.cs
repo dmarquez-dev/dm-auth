@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DMAuth.AspNetCore;
 using DMAuth.Tests.Integration.AspNetCore.Common;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
@@ -98,9 +99,67 @@ public class DmAuthSignInTests(IntegrationTestFactory factory)
 		codeExchange.HasAuthorizationHeader.Should().BeFalse();
 	}
 
+	[Fact]
+	public async Task SignIn_WithSessionCookieName_IssuesSessionUnderThatName()
+	{
+		// Arrange
+		await using var host = await StartHostAsync(options =>
+			options.SessionCookieName = "Test.Session");
+
+		// Act
+		using var callback = await host.SignInAsync(
+			ClientAppEndpoints.ProtectedPath,
+			TestCancellationToken);
+		using var response = await host.GetAppAsync(
+			ClientAppEndpoints.ProtectedPath,
+			TestCancellationToken);
+
+		// Assert
+		var cookieNames = SetCookieHeaders.Read(callback)
+			.Select(cookie =>
+				cookie.Name.ToString());
+		cookieNames.Should().Contain("Test.Session")
+			.And.NotContain("DMAuth.AspNetCore.Session");
+		response.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
+	[Fact]
+	public async Task Challenge_OverHttpWithRequireSecureCookies_SetsSecureCorrelationAndNonceCookies()
+	{
+		// Arrange
+		await using var host = await StartHostAsync(options =>
+			options.RequireSecureCookies = true);
+
+		// Act
+		using var response = await host.Browser.GetAsync(
+			new Uri(ClientAppHost.PlainHttpAppOrigin + ClientAppEndpoints.ProtectedPath),
+			TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().Be(HttpStatusCode.Found);
+		response.Headers.Location!.OriginalString.Should().StartWith(
+			$"{ClientAppHost.DmAuthOrigin}/connect/authorize?");
+		var cookies = SetCookieHeaders.Read(response);
+
+		foreach (var prefix in new[] { ".AspNetCore.Correlation.", ".AspNetCore.OpenIdConnect.Nonce." })
+		{
+			cookies.Where(cookie =>
+					cookie.Name.StartsWith(prefix, StringComparison.Ordinal))
+				.Should().NotBeEmpty()
+				.And.OnlyContain(cookie =>
+					cookie.Secure);
+		}
+	}
+
 	private Task<ClientAppHost> StartHostAsync() =>
+		StartHostAsync(options =>
+		{
+		});
+
+	private Task<ClientAppHost> StartHostAsync(Action<DmAuthOptions> configureOptions) =>
 		ClientAppHost.StartAsync(
 			factory,
+			configureOptions,
 			services =>
 			{
 			},

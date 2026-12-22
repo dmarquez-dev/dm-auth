@@ -6,6 +6,7 @@ namespace DMAuth.Tests.Integration.AspNetCore.Common;
 ///		The message handler behind <see cref="ClientAppHost.Browser"/>: it sends a request for the
 ///		client app's origin to the client-app host and a request for DM Auth's origin to the DM Auth
 ///		host, keeps one cookie container for both, follows no redirect, and records every exchange.
+///		A request that already carries a <c>Cookie</c> header is sent with that header alone.
 /// </summary>
 /// <param name="clientAppHandler">
 ///		The in-memory handler of the client-app host.
@@ -57,6 +58,18 @@ public sealed class BrowserHandler(
 			.Any(cookie =>
 				cookie.Name == cookieName);
 
+	/// <summary>
+	///		Gets the <c>Cookie</c> header the browser would send to the given URI now.
+	/// </summary>
+	/// <param name="uri">
+	///		The URI the cookies would be sent to.
+	/// </param>
+	/// <returns>
+	///		The header's value; empty when no cookie would be sent.
+	/// </returns>
+	public string GetCookieHeader(Uri uri) =>
+		_cookies.GetCookieHeader(uri);
+
 	/// <inheritdoc />
 	protected override async Task<HttpResponseMessage> SendAsync(
 		HttpRequestMessage request,
@@ -67,7 +80,7 @@ public sealed class BrowserHandler(
 
 		var invoker = requestUri.GetLeftPart(UriPartial.Authority) switch
 		{
-			ClientAppHost.AppOrigin => _clientApp,
+			ClientAppHost.AppOrigin or ClientAppHost.PlainHttpAppOrigin => _clientApp,
 			ClientAppHost.DmAuthOrigin => _dmAuth,
 			var origin => throw new InvalidOperationException(
 				$"The test browser sends no request to {origin}."),
@@ -75,7 +88,8 @@ public sealed class BrowserHandler(
 
 		var cookieHeader = _cookies.GetCookieHeader(requestUri);
 
-		if (!string.IsNullOrEmpty(cookieHeader))
+		if (!string.IsNullOrEmpty(cookieHeader)
+			&& !request.Headers.Contains("Cookie"))
 		{
 			request.Headers.Add("Cookie", cookieHeader);
 		}

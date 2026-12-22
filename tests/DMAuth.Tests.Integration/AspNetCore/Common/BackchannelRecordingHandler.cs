@@ -38,7 +38,11 @@ public sealed class BackchannelRecordingHandler(
 			request.Headers.Authorization is not null,
 			form));
 
-		var interceptedResponse = intercept?.Invoke(request);
+		var interceptedResponse = intercept is null
+			? null
+			: await intercept(
+				request,
+				cancellationToken);
 
 		if (interceptedResponse is not null)
 		{

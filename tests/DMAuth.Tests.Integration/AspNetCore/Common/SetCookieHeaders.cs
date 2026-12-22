@@ -8,6 +8,20 @@ namespace DMAuth.Tests.Integration.AspNetCore.Common;
 public static class SetCookieHeaders
 {
 	/// <summary>
+	///		Reads every <c>Set-Cookie</c> value of <paramref name="response"/>.
+	/// </summary>
+	/// <param name="response">
+	///		The response to read.
+	/// </param>
+	/// <returns>
+	///		The parsed values, in the response's order; empty when it sets no cookie.
+	/// </returns>
+	public static IReadOnlyList<SetCookieHeaderValue> Read(HttpResponseMessage response) =>
+		response.Headers.TryGetValues(HeaderNames.SetCookie, out var values)
+			? [.. SetCookieHeaderValue.ParseList([.. values])]
+			: [];
+
+	/// <summary>
 	///		Gets whether <paramref name="response"/> deletes the cookie <paramref name="cookieName"/>:
 	///		it carries a <c>Set-Cookie</c> for that exact name whose expiry is in the past.
 	/// </summary>

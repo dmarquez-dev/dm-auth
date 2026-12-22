@@ -1,5 +1,6 @@
 using DMAuth.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -33,6 +34,17 @@ public static class ClientAppEndpoints
 	///		a handler parameter, and answers what it returned.
 	/// </summary>
 	public const string SignOutPath = "/sign-out";
+
+	/// <summary>
+	///		An endpoint whose authorization policy no test user satisfies.
+	/// </summary>
+	public const string ForbiddenPath = "/forbidden";
+
+	/// <summary>
+	///		A <c>POST</c> endpoint that reissues the session with <c>expires_at</c> set to its
+	///		<c>value</c> query parameter, or without <c>expires_at</c> when the request has none.
+	/// </summary>
+	public const string ReplaceExpiresAtPath = "/replace-expires-at";
 
 	/// <summary>
 	///		Maps the endpoints on <paramref name="app"/>.
@@ -86,5 +98,48 @@ public static class ClientAppEndpoints
 						httpContext,
 						httpContext.RequestAborted),
 				}));
+
+		app.MapGet(
+				ForbiddenPath,
+				() =>
+					Results.Ok())
+			.RequireAuthorization(policy =>
+				policy.RequireClaim("a-claim-no-test-user-has"));
+
+		app.MapPost(
+				ReplaceExpiresAtPath,
+				ReplaceExpiresAtAsync)
+			.RequireAuthorization();
+	}
+
+	private static async Task<IResult> ReplaceExpiresAtAsync(
+		HttpContext httpContext,
+		string? value)
+	{
+		var authentication = await httpContext.AuthenticateAsync(
+			CookieAuthenticationDefaults.AuthenticationScheme);
+		var properties = authentication.Properties!;
+		var tokens = properties.GetTokens()
+			.Where(token =>
+				token.Name != "expires_at")
+			.ToList();
+
+		if (value is not null)
+		{
+			tokens.Add(new AuthenticationToken
+			{
+				Name = "expires_at",
+				Value = value,
+			});
+		}
+
+		properties.StoreTokens(tokens);
+
+		await httpContext.SignInAsync(
+			CookieAuthenticationDefaults.AuthenticationScheme,
+			authentication.Principal!,
+			properties);
+
+		return Results.NoContent();
 	}
 }

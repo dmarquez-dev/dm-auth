@@ -1,0 +1,117 @@
+{
+  "session": "20261221-2131-aspnetcore-adoption-readiness",
+  "updatedAt": "2026-12-22T00:44:11Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261221-2131-aspnetcore-adoption-readiness",
+  "branch": "feat/aspnetcore-adoption-readiness",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln -c Release",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test src/DM-Auth.sln -c Release --no-build",
+      "runnable": true,
+      "probe": "Passed! - Failed: 0, Passed: 408 (DMAuth.Tests.Unit.dll); Passed! - Failed: 0, Passed: 384 (DMAuth.Tests.Integration.dll); exit=0"
+    },
+    {
+      "command": "dotnet pack src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -c Release --no-build -o <scratch>",
+      "runnable": true,
+      "probe": "Successfully created package '...\\pack-probe\\DMAuth.AspNetCore.0.2.0.nupkg'. exit=0"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "model": "opus", "startRef": "ec9216a1dd84a31442e8012f02a03a64bf598c27", "revisionRounds": 1, "commit": "30fcde78dce8fba6760a0d7b42facdc6064ad5bf", "note": "Revision round 1 was a Gate 3 fix; round 0's commit is d407a48. No blocking finding is open." },
+    { "id": "T2", "status": "done", "model": "opus", "startRef": "d407a482f46928d2a967cf4e506860732ddd074b", "revisionRounds": 0, "commit": "404c7e449dabf84f1d1edc3dfbd684397c711ec8" },
+    { "id": "T3", "status": "done", "model": "opus", "startRef": "ec9216a1dd84a31442e8012f02a03a64bf598c27", "revisionRounds": 2, "commit": "03328f4e4582c53f3f06a85ab12931036f4ae99f", "note": "Revision rounds 1 and 2 were Gate 3 fixes; the earlier commits are 386f3f2 and 603303e. No blocking finding is open." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "DM Fitness row 28 asks that an unreachable DM Auth during a refresh keep the session and fail only that request, but the package ends the session in that case (DmAuthTokenClient.cs:200-209). Should this release include that?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Include it. A refresh that fails because DM Auth is unreachable, slow or returns a malformed response is a separate outcome from a refused grant. It keeps the session cookie and fails only that request, and the next request refreshes again. The spec sets the status: row 28 proposes 503 ProblemDetails, and the package must also choose an answer outside API mode. A refused grant still ends the session, as today.",
+      "options": [
+        {
+          "summary": "Include it",
+          "rationale": "Otherwise DM Fitness builds it in code the adoption deletes, and the shared refresher is where the two outcomes split.",
+          "evidence": { "kind": "repo", "sources": ["../dm-fitness/.sir/backlog.md", "src/DMAuth.AspNetCore/Internal/DmAuthTokenClient.cs"] }
+        },
+        {
+          "summary": "Defer to a backlog row",
+          "rationale": "A smaller release, but DM Fitness adopts with a session that ends during an outage.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "question": "Which license should the package carry (backlog row 135)?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "MIT. Add a LICENSE file at the repository root and <PackageLicenseExpression>MIT</PackageLicenseExpression> in DMAuth.AspNetCore.csproj. Check it as row 135 does: dotnet pack produces a .nuspec holding <license type=\"expression\">.",
+      "options": [
+        {
+          "summary": "MIT",
+          "rationale": "Permissive, and the common choice for an OIDC client library.",
+          "evidence": { "kind": "repo", "sources": [".sir/backlog.md"] }
+        },
+        {
+          "summary": "Apache-2.0",
+          "rationale": "Adds an explicit patent grant.",
+          "evidence": { "kind": "judgment" }
+        },
+        {
+          "summary": "No license in this release",
+          "rationale": "Row 135 stays open.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "taskId": "T1",
+      "question": "A sign-out does not clear the 30-second shared refresh, so within 30 seconds of a refresh a request with the old cookie gets a new session after the user signed out. C1 O9 has no exception for a sign-out. What should happen? (Gate 3 D1, from an automated security review of d407a48; this gate's own offer, not a stop the session hit.)",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "answer": "Fix it now: sign-out drops the held refresh, C1 O9 states the exception, and one test covers it.",
+      "options": [
+        {
+          "summary": "Fix it now: sign-out drops the held refresh",
+          "rationale": "Closes the gap in the process that signed out, before 0.3.0 is published.",
+          "evidence": { "kind": "repo", "sources": ["src/DMAuth.AspNetCore/Internal/DmAuthSharedRefresh.cs", "src/DMAuth.AspNetCore/Internal/DmAuthSignOut.cs"] }
+        },
+        {
+          "summary": "Carry it to the backlog and release as is",
+          "rationale": "The gap is at most 30 seconds wide, needs the old cookie, and matches what DM Fitness runs today.",
+          "evidence": { "kind": "repo", "sources": ["../dm-fitness/src/DMFitness.Web/Common/Authentication/SharedTokenRefresher.cs"] }
+        },
+        {
+          "summary": "Shorten the 30-second window",
+          "rationale": "Narrows the gap without closing it, and changes C1 O9 and criteria 2 and 3.",
+          "evidence": { "kind": "judgment" }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E3",
+      "artifact": "contracts/C1-package-settings-and-refresh.md",
+      "before": "O9 reused a refreshed outcome for 30 seconds with no exception for a sign-out.",
+      "after": "O9 gains the bullet Sign-out ends reuse: SignOutAsync drops every held refreshed outcome that saved the refresh token it revokes, before it calls the revocation endpoint.",
+      "inFlight": []
+    },
+    {
+      "id": "A2",
+      "escalation": "E3",
+      "artifact": "manifest.json",
+      "before": "T1 had 49 criteria, none about an old cookie after a sign-out.",
+      "after": "T1 gains criterion 50, the test AuthenticatedRequest_WithOldCookieAfterSignOut_RefreshesAgainAndGetsNoSession.",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 3, "reviewRounds": 3 }
+}

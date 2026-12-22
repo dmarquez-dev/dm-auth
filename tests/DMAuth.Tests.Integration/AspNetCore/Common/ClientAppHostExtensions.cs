@@ -36,6 +36,75 @@ public static class ClientAppHostExtensions
 			cancellationToken);
 
 	/// <summary>
+	///		Sends <c>GET {AppOrigin}{appPath}</c> through the browser with <paramref name="cookieHeader"/>
+	///		in place of the cookies the browser holds.
+	/// </summary>
+	/// <param name="host">
+	///		The host whose browser sends the request.
+	/// </param>
+	/// <param name="appPath">
+	///		The app path.
+	/// </param>
+	/// <param name="cookieHeader">
+	///		The <c>Cookie</c> header to send, read earlier with
+	///		<see cref="ClientAppHost.GetAppCookieHeader"/>.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		The app's response, unfollowed.
+	/// </returns>
+	public static async Task<HttpResponseMessage> GetAppWithCookiesAsync(
+		this ClientAppHost host,
+		string appPath,
+		string cookieHeader,
+		CancellationToken cancellationToken)
+	{
+		using var request = new HttpRequestMessage(
+			HttpMethod.Get,
+			new Uri(ClientAppHost.AppOrigin + appPath));
+		request.Headers.Add("Cookie", cookieHeader);
+
+		return await host.Browser.SendAsync(
+			request,
+			cancellationToken);
+	}
+
+	/// <summary>
+	///		Reissues the session through <see cref="ClientAppEndpoints.ReplaceExpiresAtPath"/>, which
+	///		must answer 204, with another <c>expires_at</c> or with none.
+	/// </summary>
+	/// <param name="host">
+	///		The signed-in host.
+	/// </param>
+	/// <param name="expiresAt">
+	///		The value to save, or <see langword="null"/> to remove the token.
+	/// </param>
+	/// <param name="cancellationToken">
+	///		A token to cancel the operation.
+	/// </param>
+	/// <returns>
+	///		A task that completes when the session was reissued.
+	/// </returns>
+	public static async Task ReplaceExpiresAtAsync(
+		this ClientAppHost host,
+		string? expiresAt,
+		CancellationToken cancellationToken)
+	{
+		var query = expiresAt is null
+			? string.Empty
+			: $"?value={Uri.EscapeDataString(expiresAt)}";
+
+		using var response = await host.Browser.PostAsync(
+			new Uri(ClientAppHost.AppOrigin + ClientAppEndpoints.ReplaceExpiresAtPath + query),
+			content: null,
+			cancellationToken);
+
+		response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+	}
+
+	/// <summary>
 	///		Reads the tokens saved in the session through <see cref="ClientAppEndpoints.TokensPath"/>,
 	///		which must answer 200.
 	/// </summary>
