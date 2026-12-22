@@ -97,7 +97,7 @@ const app = 'http://localhost:5080';
 window.location.assign(`${app}/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`);
 ```
 
-The package registers no CORS policy, so the app must register one that allows the front end's origin, with credentials, for `POST /auth/logout`, including its `X-Requested-With` header. This one allows the same origins to call every endpoint of the app, so list only origins you trust with a signed-in user's data, and add the methods and headers your own endpoints need:
+The package registers no CORS policy, so the app must register one that allows the front end's origin, with credentials, for `POST /auth/logout`, including its `X-Requested-With` header. This one allows the same origins to call every endpoint of the app, so list only origins you trust with a signed-in user's data, and add the methods and headers your own endpoints need. Write each entry without a default port, `https://app.example.com` rather than `https://app.example.com:443`: the return from sign-in works with either, but a browser's `Origin` header never carries a default port, so this policy does not match the second form and the browser blocks the script calls:
 
 ```csharp
 var frontEndOrigins = builder.Configuration
@@ -132,5 +132,5 @@ await fetch(`${app}/auth/logout`, {
 
 Which separate origins work depends on the session cookie, which is SameSite Lax: a browser sends it with a script's call only when the front end and the app are on the same site.
 
-- **Same site**: `localhost` on different ports, or subdomains of one domain such as `app.example.com` and `api.example.com`, in both cases with the same scheme. Sign-in, sign-out and other script calls all work. `http://localhost:5173` and an app on `https://localhost` are not the same site.
-- **Unrelated domains**: the front end can return from sign-in, but its script calls are not signed in, so `POST /auth/logout` answers them 401.
+- **Same site**: `localhost` on different ports, or subdomains of one domain of your own such as `app.example.com` and `api.example.com`, in both cases with the same scheme. Sign-in, sign-out and other script calls all work. `http://localhost:5173` and an app on `https://localhost` are not the same site.
+- **Unrelated domains**: the front end can return from sign-in, but its script calls are not signed in, so `POST /auth/logout` answers them 401. The same goes for two apps under a shared hosting domain that is on the Public Suffix List, such as `azurewebsites.net`, because browsers treat each subdomain there as a site of its own.
