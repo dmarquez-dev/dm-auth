@@ -1,31 +1,49 @@
 using System.Diagnostics.CodeAnalysis;
+using DMAuth.AspNetCore.Internal;
 
 namespace DMAuth.AspNetCore.Endpoints;
 
 /// <summary>
-///		Resolves the return URL the login endpoint redirects to, honouring only a local one.
+///		Resolves the return URL the login endpoint redirects to, honouring a local one and an
+///		absolute one on an origin of <see cref="DmAuthOptions.AllowedReturnOrigins"/>.
 /// </summary>
 internal static class DmAuthReturnUrl
 {
 	/// <summary>
-	///		The URL every return URL that is not local resolves to.
+	///		The URL every return URL that is not honoured resolves to.
 	/// </summary>
 	public const string Root = "/";
 
 	/// <summary>
-	///		Resolves <paramref name="returnUrl"/>: it is kept when local and replaced by
-	///		<see cref="Root"/> otherwise.
+	///		Resolves <paramref name="returnUrl"/> to the location to redirect to. The location of a
+	///		return URL that is honoured holds ASCII characters only, because Kestrel answers 500 for a
+	///		<c>Location</c> header with any other character.
 	/// </summary>
 	/// <param name="returnUrl">
 	///		The return URL from the request's query, or <see langword="null"/> when it has none.
 	/// </param>
+	/// <param name="allowedOrigins">
+	///		The origins an absolute return URL may be on.
+	/// </param>
 	/// <returns>
-	///		<paramref name="returnUrl"/> when it is local; otherwise <see cref="Root"/>.
+	///		<paramref name="returnUrl"/> with its non-ASCII characters percent-encoded when it is
+	///		local; the location <see cref="DmAuthAllowedReturnOrigins.TryGetLocation"/> gives when it is
+	///		on an allowed origin; otherwise <see cref="Root"/>.
 	/// </returns>
-	public static string Resolve(string? returnUrl) =>
-		IsLocal(returnUrl)
-			? returnUrl
-			: Root;
+	public static string Resolve(
+		string? returnUrl,
+		DmAuthAllowedReturnOrigins allowedOrigins)
+	{
+		if (IsLocal(returnUrl))
+		{
+			return EncodeNonAscii(returnUrl);
+		}
+
+		return returnUrl is not null
+			&& allowedOrigins.TryGetLocation(returnUrl, out var location)
+				? location
+				: Root;
+	}
 
 	/// <summary>
 	///		Gets whether <paramref name="returnUrl"/> is local: it is exactly <c>/</c>, or starts with
@@ -51,4 +69,22 @@ internal static class DmAuthReturnUrl
 	private static bool ContainsControlCharacter(string returnUrl) =>
 		returnUrl.AsSpan().ContainsAnyInRange('\u0000', '\u001F')
 			|| returnUrl.Contains('\u007F');
+
+	/// <summary>
+	///		Percent-encodes the non-ASCII characters of <paramref name="returnUrl"/> as UTF-8 and leaves
+	///		every ASCII character as it is, so a URL that is already encoded is not encoded again.
+	/// </summary>
+	/// <param name="returnUrl">
+	///		The local URL to encode.
+	/// </param>
+	/// <returns>
+	///		The URL in ASCII characters only.
+	/// </returns>
+	private static string EncodeNonAscii(string returnUrl) =>
+		string.Concat(returnUrl
+			.EnumerateRunes()
+			.Select(rune =>
+				rune.IsAscii
+					? rune.ToString()
+					: Uri.EscapeDataString(rune.ToString())));
 }

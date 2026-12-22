@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace DMAuth.AspNetCore;
 
 /// <summary>
@@ -58,6 +60,27 @@ public sealed class DmAuthOptions
 	///		control character. Another value fails validation at registration.
 	/// </summary>
 	public string? SignInFailureRedirectUri { get; set; }
+
+	/// <summary>
+	///		Gets or sets the origins, other than the app's own, that
+	///		<see cref="DmAuthDefaults.LoginPath"/> may return to, for example
+	///		<c>http://localhost:5173</c> for a front end on its own development server.
+	///		The default is an empty list, and <see langword="null"/> counts as one: only a local
+	///		return URL is honoured then. With origins listed, an absolute return URL on one of them is
+	///		honoured too, and one on any other origin resolves to <c>/</c>. Origins are compared by
+	///		scheme, host and port, so neither letter case nor an explicit default port matters.
+	///		Each entry must be a bare origin: the scheme <c>http</c> or <c>https</c>, a host and an
+	///		optional port, with no user information, path, query or fragment. Any other entry fails
+	///		validation at registration, including one that ends in a slash and one that is empty.
+	///		The list is read once, at registration.
+	/// </summary>
+	[AllowNull]
+	public IList<string> AllowedReturnOrigins
+	{
+		get;
+		set =>
+			field = value ?? [];
+	} = [];
 
 	/// <summary>
 	///		Gets or sets whether the app answers as an API instead of redirecting.

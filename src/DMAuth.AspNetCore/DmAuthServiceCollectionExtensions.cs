@@ -49,8 +49,10 @@ public static class DmAuthServiceCollectionExtensions
 	/// <exception cref="InvalidOperationException">
 	///		Thrown when <see cref="DmAuthOptions.Authority"/>, <see cref="DmAuthOptions.ClientId"/>
 	///		or <see cref="DmAuthOptions.ClientSecret"/> is missing, when the authority is not an
-	///		absolute https URI, or when <see cref="DmAuthOptions.SessionCookieName"/> or
-	///		<see cref="DmAuthOptions.SignInFailureRedirectUri"/> is set to a value it does not accept.
+	///		absolute https URI, when <see cref="DmAuthOptions.SessionCookieName"/> or
+	///		<see cref="DmAuthOptions.SignInFailureRedirectUri"/> is set to a value it does not accept,
+	///		or when an entry of <see cref="DmAuthOptions.AllowedReturnOrigins"/> is not a bare http or
+	///		https origin, which an entry with a trailing slash and an empty entry are not.
 	///		The message names the setting and never carries a setting's value.
 	/// </exception>
 	public static IServiceCollection AddDmAuth(
@@ -79,6 +81,7 @@ public static class DmAuthServiceCollectionExtensions
 				provider.GetRequiredService<TimeProvider>(),
 				dmAuthOptions.ApiMode));
 		services.AddSingleton<IDmAuthSignOut, DmAuthSignOut>();
+		services.AddSingleton(new DmAuthAllowedReturnOrigins(dmAuthOptions.AllowedReturnOrigins));
 
 		var cookieSecurePolicy = dmAuthOptions.RequireSecureCookies
 			? CookieSecurePolicy.Always

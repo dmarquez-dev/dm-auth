@@ -17,8 +17,10 @@ internal static class DmAuthOptionsValidator
 	///		<see cref="DmAuthOptions.ClientId"/> and <see cref="DmAuthOptions.ClientSecret"/> for a
 	///		value in that order, then the authority's form, then
 	///		<see cref="DmAuthOptions.SessionCookieName"/>, then
-	///		<see cref="DmAuthOptions.SignInFailureRedirectUri"/>. The last two are optional, and an
-	///		empty string leaves them unset.
+	///		<see cref="DmAuthOptions.SignInFailureRedirectUri"/>, then every entry of
+	///		<see cref="DmAuthOptions.AllowedReturnOrigins"/>. The last three are optional: an empty
+	///		string leaves the cookie name and the failure redirect unset, and the list is empty by
+	///		default. An empty entry in the list is invalid, like any other that is not an origin.
 	/// </summary>
 	/// <param name="options">
 	///		The options the app configured.
@@ -26,8 +28,10 @@ internal static class DmAuthOptionsValidator
 	/// <exception cref="InvalidOperationException">
 	///		Thrown when a required setting is null, empty or whitespace, when the authority is not an
 	///		absolute URI whose scheme is <c>https</c>, when the session cookie name is not an RFC 6265
-	///		cookie name, or when the failure redirect is neither a local path nor an absolute http or
-	///		https URI. The message names the setting.
+	///		cookie name, when the failure redirect is neither a local path nor an absolute http or
+	///		https URI, or when an allowed return origin is not a bare http or https origin: a scheme, a
+	///		host and an optional port, with no trailing slash. The message names the setting, and the
+	///		position of an invalid origin in its list.
 	/// </exception>
 	public static void Validate(DmAuthOptions options)
 	{
@@ -63,6 +67,8 @@ internal static class DmAuthOptionsValidator
 			throw new InvalidOperationException(
 				$"The DM Auth setting {nameof(DmAuthOptions.SignInFailureRedirectUri)} must be a local path or an absolute URI whose scheme is http or https.");
 		}
+
+		ThrowIfAnyIsNotOrigin(options.AllowedReturnOrigins);
 	}
 
 	private static bool IsCookieName(string value) =>
@@ -85,6 +91,28 @@ internal static class DmAuthOptionsValidator
 				char.IsWhiteSpace(character) || char.IsControl(character))
 			&& Uri.TryCreate(value, UriKind.Absolute, out var uri)
 			&& (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+	}
+
+	/// <summary>
+	///		Throws for the first entry of <see cref="DmAuthOptions.AllowedReturnOrigins"/> that is not a
+	///		bare origin, naming its position and not its value.
+	/// </summary>
+	/// <param name="entries">
+	///		The configured entries.
+	/// </param>
+	/// <exception cref="InvalidOperationException">
+	///		Thrown when an entry is not a bare origin.
+	/// </exception>
+	private static void ThrowIfAnyIsNotOrigin(IList<string> entries)
+	{
+		for (var index = 0; index < entries.Count; index++)
+		{
+			if (!DmAuthAllowedReturnOrigins.IsBareOrigin(entries[index]))
+			{
+				throw new InvalidOperationException(
+					$"The DM Auth setting {nameof(DmAuthOptions.AllowedReturnOrigins)} has an invalid entry at index {index}. Every entry must be an http or https origin: a scheme, a host and an optional port, with no trailing slash.");
+			}
+		}
 	}
 
 	private static void ThrowIfMissing(
