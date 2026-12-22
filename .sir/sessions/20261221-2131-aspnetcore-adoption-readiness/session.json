@@ -1,0 +1,49 @@
+{
+  "id": "20261221-2131-aspnetcore-adoption-readiness",
+  "name": "aspnetcore-adoption-readiness",
+  "scope": "standard",
+  "branchType": "feat",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "started": "2026-12-21T21:31:55Z",
+  "ended": "2026-12-22T00:53:47Z",
+  "brief": "Release DMAuth.AspNetCore 0.3.0 with what DM Fitness's hand-written DM Auth sign-in does that the package cannot yet be configured to do, so DM Fitness can delete DmAuthTokenClient, SessionCookieEvents and SharedTokenRefresher and adopt the package. Concurrent requests carrying one refresh token share a single refresh, whose result is reused for 30 seconds and which no aborted request cancels, with no refresh token kept in memory beyond the refresh or logged. A session whose expires_at is missing or unparsable refreshes, and a refresh response without expires_in stores a 5-minute expires_at. An opt-in API mode answers 401 and 403 ProblemDetails instead of redirecting. The session cookie name, Secure cookies outside Development and a failed-sign-in redirect become settable, with today's defaults kept. A refresh that fails because DM Auth is unreachable, slow or malformed keeps the session and fails only that request, while a refused grant still ends it. The package carries an MIT license (root LICENSE and PackageLicenseExpression) and version 0.3.0, with integration tests per behaviour and a README update. DM Auth backlog rows 133 and 135 close and row 132 names 0.3.0.",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "fd9b8ab3-334a-4a0e-8bb3-07259a5bf6ee",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-21T21:31:55Z",
+      "ended": "2026-12-21T21:37:03Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "965bc7f4-47d9-4b41-bef8-66febedc6c73",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-21T22:41:44Z",
+      "ended": "2026-12-21T23:16:01Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "9b0bb4e5-a609-4db0-a479-6adca90d6e90",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-21T23:18:23Z",
+      "ended": "2026-12-22T00:00:23Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "48b71617-39c0-4367-b4c1-284be95c285b",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-22T00:01:19Z",
+      "ended": "2026-12-22T00:53:47Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 3, "reviewRounds": 3 },
+  "pushed": true
+}
