@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { apiClient, apiUrl, isApiAuthorizeUrl } from './client'
+import { apiClient, apiUrl, isApiAuthorizeUrl, isAppRelativePath } from './client'
 
 // Reach into the interceptor manager to get the registered error handler.
 // Axios stores handlers in an array; our interceptor is the first (index 0).
@@ -94,6 +94,22 @@ describe('apiUrl', () => {
   })
 })
 
+describe('isAppRelativePath', () => {
+  it.each([
+    ['a path and query', '/clients?page=2', true],
+    ['a path holding a space, the character after U+001F', '/clients\u0020', true],
+    ['a protocol-relative URL', '//example.org', false],
+    ['a slash and a backslash', '/\\example.org', false],
+    ['an absolute URL', 'https://example.org/clients', false],
+    ['a path without a leading slash', 'clients', false],
+    ['a path holding U+0000', '/clients\u0000', false],
+    ['a path holding U+001F', '/clients\u001F', false],
+    ['a path holding U+007F', '/clients\u007F', false],
+  ])('classifies %s', (_label, url, expected) => {
+    expect(isAppRelativePath(url)).toBe(expected)
+  })
+})
+
 describe('isApiAuthorizeUrl', () => {
   afterEach(() => { vi.unstubAllEnvs() })
 
@@ -103,11 +119,27 @@ describe('isApiAuthorizeUrl', () => {
     ['https://api.example.test/api/users/me', false],
     ['https://evil.example/connect/authorize', false],
     ['//api.example.test/connect/authorize', false],
-    ['/connect/authorize', false],
+    ['/connect/authorize', true],
+    ['/connect/authorize?client_id=x', true],
+    ['/connect/authorizex', false],
+    ['/connect/authorize/extra', false],
     ['not a url', false],
   ])('classifies %s as %s when the API is https://api.example.test/', (url, expected) => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test/')
     expect(isApiAuthorizeUrl(url)).toBe(expected)
+  })
+
+  it.each([
+    ['relative', '/connect/authorize?state=\u0009'],
+    ['absolute', 'https://api.example.test/connect/authorize?state=\u0009'],
+  ])('rejects the %s form when it holds a control character', (_label, url) => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test/')
+    expect(isApiAuthorizeUrl(url)).toBe(false)
+  })
+
+  it('accepts an app-relative /connect/authorize URL when VITE_API_BASE_URL is unset', () => {
+    vi.stubEnv('VITE_API_BASE_URL', undefined)
+    expect(isApiAuthorizeUrl('/connect/authorize?client_id=x')).toBe(true)
   })
 
   it('accepts an absolute /connect/authorize URL on the SPA origin when VITE_API_BASE_URL is unset', () => {

@@ -5,26 +5,42 @@ import axios from 'axios'
 const getApiBaseUrl = (): string => import.meta.env.VITE_API_BASE_URL || '/'
 
 /**
- * Builds a URL for an API path the browser navigates to directly (a native form post),
- * joined the same way axios joins `baseURL` and a request path.
+ * Builds a URL for an API path the browser navigates to directly (a native form post, a
+ * resumed authorization), joined the same way axios joins `baseURL` and a request path.
  */
 export function apiUrl(path: string): string {
   return `${getApiBaseUrl().replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
 }
 
+// U+0000 to U+001F, or U+007F. A URL parser drops some of them (a tab, a line break), so a
+// URL holding one can resolve to something other than what its text shows.
+const hasControlCharacter = (url: string): boolean =>
+  Array.from(url).some(character => character <= '\u001F' || character === '\u007F')
+
 /**
- * True when `url` is an absolute URL on the API's origin (the base URL resolved against
- * the SPA's origin) whose path is exactly `/connect/authorize`.
+ * True when `url` starts with a single slash and holds no control character. `//host` and
+ * `/\host` are rejected: both are protocol-relative to a browser.
+ */
+export function isAppRelativePath(url: string): boolean {
+  return /^\/(?![/\\])/.test(url) && !hasControlCharacter(url)
+}
+
+/**
+ * True when `url` points at the API's `/connect/authorize`, that exact path, and holds no
+ * control character. It is either app-relative, or absolute on the API's origin (the base
+ * URL resolved against the SPA's origin).
  */
 export function isApiAuthorizeUrl(url: string): boolean {
+  if (hasControlCharacter(url)) return false
+  const apiBase = new URL(getApiBaseUrl(), window.location.origin)
   let target: URL
   try {
-    target = new URL(url) // no base: relative and protocol-relative URLs throw
+    // Only an app-relative URL gets a base: any other URL that is not absolute throws.
+    target = isAppRelativePath(url) ? new URL(url, apiBase) : new URL(url)
   } catch {
     return false
   }
-  const apiOrigin = new URL(getApiBaseUrl(), window.location.origin).origin
-  return target.origin === apiOrigin && target.pathname === '/connect/authorize'
+  return target.origin === apiBase.origin && target.pathname === '/connect/authorize'
 }
 
 export const apiClient = axios.create({

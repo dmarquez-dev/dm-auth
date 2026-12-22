@@ -79,7 +79,29 @@ describe('LoginPage', () => {
   })
 
   it.each([
+    ['unset', undefined, '/connect/authorize?client_id=x'],
+    ['set', 'https://api.example.test/', 'https://api.example.test/connect/authorize?client_id=x'],
+  ])('resumes an app-relative /connect/authorize returnUrl on the API when VITE_API_BASE_URL is %s', async (_label, apiBaseUrl, expected) => {
+    vi.stubEnv('VITE_API_BASE_URL', apiBaseUrl)
+    const user = userEvent.setup()
+    const assign = stubLocationAssign()
+    setup(`/login?returnUrl=${encodeURIComponent('/connect/authorize?client_id=x')}`)
+    await signIn(user)
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(expected))
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  })
+
+  it.each([
     ['a protocol-relative URL', undefined, '//example.org'],
+    ['a protocol-relative /connect/authorize URL', undefined, '//evil/connect/authorize'],
+    ['an absolute /connect/authorize URL on a foreign origin when the API base is unset', undefined, 'https://evil/connect/authorize'],
+    ['a slash and a backslash before a host', undefined, '/\\example.org'],
+    ['a path that only starts with /connect/authorize', undefined, '/connect/authorizex'],
+    ['another path under /connect/', undefined, '/connect/consent'],
+    ['a path that resolves to one under /connect/', undefined, '/clients/../connect/consent'],
+    ['a tab between two leading slashes', undefined, '/\u0009/example.org'],
+    ['a path followed by a tab', undefined, '/clients\u0009'],
     ['an /connect/authorize URL on a foreign origin', 'https://api.example.test/', 'https://evil.example/connect/authorize?client_id=dmauth_x'],
     ['an API-origin URL that is not /connect/authorize', 'https://api.example.test/', 'https://api.example.test/api/users/me'],
   ])('falls back to /dashboard for %s after a successful login', async (_label, apiBaseUrl, returnUrl) => {
