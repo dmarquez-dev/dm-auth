@@ -352,7 +352,7 @@ In Key Vault the secret is named `DmAuth--ClientSecret`, which maps to `DmAuth:C
 
 ### Optional Settings
 
-Four more options change the package's defaults. An app that sets none of them keeps the default column:
+These options change the package's defaults. An app that sets none of them keeps the default column:
 
 | Option | Default | When set |
 |---|---|---|
@@ -360,6 +360,7 @@ Four more options change the package's defaults. An app that sets none of them k
 | `RequireSecureCookies` | `false`: the session, correlation and nonce cookies follow the request (`SameAsRequest`), so they are Secure over https only | `true`: all three cookies are always Secure, over http too |
 | `SignInFailureRedirectUri` | unset: a failed sign-in callback surfaces as the OpenID Connect handler's exception, as in 0.2.0 | a denied or failed sign-in callback (`/signin-oidc`) is redirected to this value, with nothing appended, and logged as a warning |
 | `ApiMode` | `false`: an unauthenticated request to a protected endpoint gets the OpenID Connect challenge, a redirect to DM Auth, and a forbidden one the cookie handler's access-denied redirect | `true`: those requests get 401 and 403 instead of a redirect, except that a request whose session refresh was unavailable gets 503 (see [API Mode](#api-mode)) |
+| `AllowedReturnOrigins` | empty: only local return URLs are honoured | `GET /auth/login` may also return to the listed origins (see [Separate Front End](#separate-front-end)); each entry is an absolute `http` or `https` origin, such as `http://localhost:5173`, with no path, query, fragment or userinfo, and no trailing slash |
 
 The package does not read the host environment. An app that wants Secure cookies everywhere except in development says so from its own environment check, inside the `AddDmAuth` call:
 
@@ -368,10 +369,11 @@ options.RequireSecureCookies = !builder.Environment.IsDevelopment();
 options.SignInFailureRedirectUri = "/sign-in-failed";
 ```
 
-`AddDmAuth` validates these options too, and an invalid one throws the same `InvalidOperationException` naming the property. A null or empty value counts as unset.
+`AddDmAuth` validates these options too, and an invalid one throws the same `InvalidOperationException` naming the property. A null or empty value counts as unset, and so does a null or empty `AllowedReturnOrigins` list; an empty entry in that list does not.
 
 - `SessionCookieName` must be a valid cookie name: printable ASCII with no space and none of `( ) < > @ , ; : \ " / [ ] ? = { }`.
 - `SignInFailureRedirectUri` must be an absolute `http` or `https` URI, or a local path: `/` itself, or a `/` followed by neither `/` nor `\`, with no control character. Any other value, such as `//host` or `relative/path`, fails startup.
+- Every entry of `AllowedReturnOrigins` must be an absolute `http` or `https` origin: a scheme, a host and an optional port, with no path, query, fragment or userinfo, and no trailing slash. Any other entry, an empty one included, fails startup, and the message gives its index in the list.
 
 #### API Mode
 
@@ -411,7 +413,7 @@ app.MapDmAuthEndpoints();
 
 Both allow anonymous access, so an app's fallback authorization policy cannot turn them into challenges:
 
-- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. While the session's refresh is unavailable it answers 503, like any other challenge (see [Session Refresh](#session-refresh)). Only a local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. Anything else, whether absent, empty, absolute (`https://…`), protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
+- `GET /auth/login?returnUrl=<url>` signs the user in at DM Auth, then redirects to `returnUrl`; a user who is already signed in is redirected there at once. While the session's refresh is unavailable it answers 503, like any other challenge (see [Session Refresh](#session-refresh)). A local return URL is honoured: one that starts with a single `/` followed by neither `/` nor `\`, e.g. `/orders`, or is `/` itself, and that contains no control character (U+0000–U+001F, or U+007F) anywhere. An absolute return URL is honoured only when its scheme, host and port equal an origin listed in `AllowedReturnOrigins` (see [Separate Front End](#separate-front-end)), and not when it holds userinfo, a backslash, whitespace or a control character. Anything else, whether absent, empty, absolute on an origin that is not listed, protocol-relative (`//host`), `/\host` or holding a control character, goes to `/`. A browser's URL parser strips a tab or a newline, so `/`, a tab and `/host` would reach the browser as `//host`.
 - `POST /auth/logout` requires the header `X-Requested-With: XMLHttpRequest`, exactly one value matched case-sensitively, as its guard against cross-site request forgery: the endpoint reads no body, so nothing else forces a CORS preflight, and a page on another origin cannot send a custom header unless the app's CORS policy admits it. It checks the header before the session: without it, it answers `400 Bad Request` with `{"message": "The X-Requested-With header is missing or invalid."}` and leaves any session intact. With it, it signs the user out and answers `204 No Content`, or `401 Unauthorized` when the request has no session or its refresh was refused. A request whose refresh is unavailable is still signed out, with 204. Because it answers 204, call it from script, sending the header, and reload the page: a plain form post leaves the page unchanged.
 
 An app that maps its own logout injects `IDmAuthSignOut` and calls `SignOutAsync`, which returns `true` after signing out, including while the refresh is unavailable, and `false` when the request has no session or its refresh was refused. `IDmAuthSignOut` checks no header, so such an endpoint owns its own CSRF guard:
@@ -429,6 +431,81 @@ app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut 
 	return await signOut.SignOutAsync(httpContext, cancellationToken) ? Results.Redirect("/") : Results.Unauthorized();
 });
 ```
+
+### Separate Front End
+
+A front end on an origin of its own, such as a Vite or Angular development server, can use the endpoints above. List its origin in `AllowedReturnOrigins`, in `appsettings.Development.json` for development. `http://localhost:5173` is Vite's default and `http://localhost:4200` is Angular's; keep the one you use:
+
+```json
+{
+  "DmAuth": {
+    "AllowedReturnOrigins": [
+      "http://localhost:5173",
+      "http://localhost:4200"
+    ]
+  }
+}
+```
+
+The example in [Configure](#configure) sets its properties one by one, so it does not read this list. Bind the list beside them:
+
+```csharp
+builder.Services.AddDmAuth(options =>
+{
+	options.Authority = builder.Configuration["DmAuth:Authority"];
+	options.ClientId = builder.Configuration["DmAuth:ClientId"];
+	options.ClientSecret = builder.Configuration["DmAuth:ClientSecret"];
+	builder.Configuration
+		.GetSection("DmAuth:AllowedReturnOrigins")
+		.Bind(options.AllowedReturnOrigins);
+});
+```
+
+To sign in, the front end sends the browser to the app's `/auth/login`, here with the app on `http://localhost:5080`, and passes the return URL through `encodeURIComponent`:
+
+```javascript
+const app = 'http://localhost:5080';
+
+window.location.assign(`${app}/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`);
+```
+
+The package registers no CORS policy, so the app must register one that allows the front end's origin, with credentials, for `POST /auth/logout`, including its `X-Requested-With` header. This one allows the same origins to call every endpoint of the app, so list only origins you trust with a signed-in user's data, and add the methods and headers your own endpoints need:
+
+```csharp
+var frontEndOrigins = builder.Configuration
+	.GetSection("DmAuth:AllowedReturnOrigins")
+	.Get<string[]>() ?? [];
+
+builder.Services.AddCors(cors =>
+	cors.AddDefaultPolicy(policy =>
+		policy
+			.WithOrigins(frontEndOrigins)
+			.WithMethods("GET", "POST")
+			.WithHeaders("X-Requested-With")
+			.AllowCredentials()));
+
+var app = builder.Build();
+
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapDmAuthEndpoints();
+```
+
+The script's request must include credentials, or the browser leaves the session cookie out:
+
+```javascript
+await fetch(`${app}/auth/logout`, {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'X-Requested-With': 'XMLHttpRequest' },
+});
+```
+
+Which separate origins work depends on the session cookie, which is SameSite Lax: a browser sends it with a script's call only when the front end and the app are on the same site.
+
+- **Same site**: `localhost` on different ports, or subdomains of one domain such as `app.example.com` and `api.example.com`, in both cases with the same scheme. Sign-in, sign-out and other script calls all work. `http://localhost:5173` and an app on `https://localhost` are not the same site.
+- **Unrelated domains**: the front end can return from sign-in, but its script calls are not signed in, so `POST /auth/logout` answers them 401.
 
 ### What Sign-Out Does
 
