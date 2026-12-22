@@ -359,7 +359,7 @@ Four more options change the package's defaults. An app that sets none of them k
 | `SessionCookieName` | unset: the session cookie is named `DMAuth.AspNetCore.Session`, which does not collide with DM Auth's own cookie on `localhost` | renames the session cookie to this value |
 | `RequireSecureCookies` | `false`: the session, correlation and nonce cookies follow the request (`SameAsRequest`), so they are Secure over https only | `true`: all three cookies are always Secure, over http too |
 | `SignInFailureRedirectUri` | unset: a failed sign-in callback surfaces as the OpenID Connect handler's exception, as in 0.2.0 | a denied or failed sign-in callback (`/signin-oidc`) is redirected to this value, with nothing appended, and logged as a warning |
-| `ApiMode` | `false`: an unauthenticated request to a protected endpoint gets the OpenID Connect challenge, a redirect to DM Auth, and a forbidden one the cookie handler's access-denied redirect | `true`: those requests get 401 and 403 instead of a redirect (see [API Mode](#api-mode)) |
+| `ApiMode` | `false`: an unauthenticated request to a protected endpoint gets the OpenID Connect challenge, a redirect to DM Auth, and a forbidden one the cookie handler's access-denied redirect | `true`: those requests get 401 and 403 instead of a redirect, except while the session's refresh is unavailable (see [API Mode](#api-mode)) |
 
 The package does not read the host environment. An app that wants Secure cookies everywhere except in development says so from its own environment check, inside the `AddDmAuth` call:
 
@@ -382,6 +382,8 @@ With `ApiMode` set to `true`, the app answers status codes that a script can rea
 | unauthenticated, to a protected endpoint | 401 | `Sign-in is required.` |
 | signed in but forbidden | 403 | `Access is denied.` |
 
+The exception to the 401 is a request whose session refresh was unavailable: it answers 503 (see [Session Refresh](#session-refresh)).
+
 `GET /auth/login` still redirects to DM Auth, so send the browser there to sign the user in.
 
 ### Session Refresh
@@ -392,12 +394,12 @@ A refresh that does not succeed is either refused or unavailable:
 
 | Outcome | When | What happens |
 |---|---|---|
-| Refused | DM Auth answers 400 or 401, or the session has no refresh token | The session ends: the cookie is deleted and the request is unauthenticated, so a protected endpoint redirects to DM Auth, or answers 401 in API mode. |
-| Unavailable | DM Auth cannot be reached, the 10-second timeout elapses, or DM Auth gives any other status or a malformed answer | The cookie is kept and only this request is unauthenticated. A challenge in it answers 503 `application/problem+json` titled `The session could not be refreshed.`, with or without API mode and with no redirect. An endpoint that allows anonymous access runs as for an anonymous user. The next request refreshes again. |
+| Refused | DM Auth answers the refresh with 400 or 401, or the session has no refresh token | The session ends: the cookie is deleted and the request is unauthenticated, so a protected endpoint redirects to DM Auth, or answers 401 in API mode. |
+| Unavailable | DM Auth cannot be reached, its discovery document cannot be read, the 10-second timeout elapses, or DM Auth answers the refresh with any other status or a malformed answer | The cookie is kept and only this request is unauthenticated. A challenge in it answers 503 `application/problem+json` titled `The session could not be refreshed.`, with or without API mode and with no redirect. An endpoint that allows anonymous access runs as for an anonymous user. The next request refreshes again. |
 
-Concurrent requests that carry the same refresh token share one refresh: DM Auth receives one call, and every waiting request gets its outcome. A request that is aborted while it waits does not end the refresh for the others. A request that still carries the old cookie within 30 seconds after a successful refresh reuses its result; from then on it starts a new one. A refused or unavailable outcome is not kept for later requests.
+Concurrent requests that carry the same refresh token share one refresh: DM Auth receives one call, and every waiting request gets its outcome. A request that is aborted while it waits does not end the refresh for the others. A request that still carries the old cookie within 30 seconds after a successful refresh reuses its result, unless the same process has signed the session out since; otherwise it starts a new refresh, which after a sign-out DM Auth refuses. A refused or unavailable outcome is not kept for later requests.
 
-The shared refresh is held in process memory, keyed by a SHA-256 hash of the refresh token and never by the token itself. Several instances of an app therefore do not share it: two instances that receive the same session at the same moment each call DM Auth, whose refresh token reuse detection (see [Security](#security)) can then end the session.
+The shared refresh is held in process memory, keyed by a SHA-256 hash of the refresh token and never by the token itself. Several instances of an app therefore do not share it: when two of them refresh the same session at the same moment, or an old cookie reaches a second instance after the first has already refreshed, the second redeems a spent refresh token, and DM Auth's refresh token reuse detection (see [Security](#security)) can then end the session.
 
 ### Endpoints (Opt-In)
 
@@ -430,7 +432,7 @@ app.MapPost("/account/sign-out", async (HttpContext httpContext, IDmAuthSignOut 
 
 ### What Sign-Out Does
 
-Sign-out ends the app's session and revokes the refresh token: it deletes the session cookie, then revokes the saved refresh token at DM Auth's revocation endpoint. A revocation DM Auth refuses, or that fails or times out, is logged as a warning and sign-out still succeeds, because the cookie is already gone.
+Sign-out ends the app's session and revokes the refresh token: it deletes the session cookie, drops the refresh result this process still holds for the session (see [Session Refresh](#session-refresh)), then revokes the saved refresh token at DM Auth's revocation endpoint. A revocation DM Auth refuses, or that fails or times out, is logged as a warning and sign-out still succeeds, because the cookie is already gone.
 
 Sign-out also works while the session's refresh is unavailable, for example when DM Auth cannot be reached: it still deletes the session cookie and attempts the revocation, and `POST /auth/logout` answers 204.
 
