@@ -7,6 +7,7 @@ using DMAuth.AspNetCore;
 using DMAuth.Tests.Integration.AspNetCore.Common;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace DMAuth.Tests.Integration.AspNetCore;
@@ -322,6 +323,42 @@ public class DmAuthSessionRefreshTests(IntegrationTestFactory factory)
 		await AssertUnavailableAndCookieKeptAsync(
 			host,
 			response);
+	}
+
+	// \ud800 is the JSON escape of an unpaired surrogate: the body parses, and the string cannot be
+	// read. One case per field the package reads as a string.
+	[Theory]
+	[InlineData("""{"access_token":"\ud800","refresh_token":"new-refresh-token"}""")]
+	[InlineData("""{"access_token":"new-access-token","refresh_token":"\ud800"}""")]
+	[InlineData("""{"access_token":"new-access-token","id_token":"\ud800"}""")]
+	[InlineData("""{"access_token":"new-access-token","expires_in":"\ud800"}""")]
+	public async Task AuthenticatedRequest_WhenRefreshAnswersInvalidEscape_Returns503ProblemDetailsAndKeepsCookie(string json)
+	{
+		// Arrange
+		await using var host = await StartSignedInHostAsync();
+		host.AdvanceClockPastExpiry(await host.GetSavedTokensAsync(TestCancellationToken));
+		host.Backchannel.AnswerTokenRequests(() =>
+			CreateJsonResponse(
+				HttpStatusCode.OK,
+				json));
+
+		// Act
+		using var response = await host.GetAppAsync(
+			ClientAppEndpoints.ProtectedPath,
+			TestCancellationToken);
+
+		// Assert
+		await AssertUnavailableAndCookieKeptAsync(
+			host,
+			response);
+		var entries = host.LogEntries;
+		entries.Should().ContainSingle(entry =>
+			entry.Level >= LogLevel.Warning
+				&& entry.Category.StartsWith("DMAuth.AspNetCore", StringComparison.Ordinal))
+			.Which.Level.Should().Be(LogLevel.Warning);
+		entries.Should().NotContain(entry =>
+			entry.Message.Contains("new-access-token")
+				|| entry.Message.Contains("new-refresh-token"));
 	}
 
 	[Fact]

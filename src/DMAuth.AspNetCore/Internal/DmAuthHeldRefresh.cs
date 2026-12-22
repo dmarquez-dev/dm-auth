@@ -13,6 +13,12 @@ internal sealed class DmAuthHeldRefresh
 		new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	/// <summary>
+	///		Gets or sets the new tokens that are reused, by which a sign-out finds the entry, or
+	///		<see langword="null"/> while the refresh runs.
+	/// </summary>
+	public DmAuthTokenResponse? Tokens { get; set; }
+
+	/// <summary>
 	///		Gets or sets the instant from which the outcome is no longer reused, or
 	///		<see langword="null"/> while the refresh runs.
 	/// </summary>

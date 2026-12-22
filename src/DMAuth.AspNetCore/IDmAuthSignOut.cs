@@ -19,6 +19,8 @@ public interface IDmAuthSignOut
 	///		A session whose refresh was unavailable in this request, because DM Auth could not be
 	///		reached or gave no usable answer, does not authenticate the request but is ended in the
 	///		same way: its cookie is deleted and the revocation is attempted.
+	///		In the process that signs out, a later request carrying the session's cookie from before
+	///		its last refresh no longer receives that refresh's tokens.
 	/// </summary>
 	/// <param name="httpContext">
 	///		The context of the request to sign out.

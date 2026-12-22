@@ -9,7 +9,8 @@ namespace DMAuth.AspNetCore.Internal;
 ///		redemption as reuse and revokes the session's tokens.
 ///		Requests that arrive while the refresh runs wait for it and receive its outcome. New tokens
 ///		are reused for 30 seconds after the refresh completed, by requests that still carry the old
-///		cookie; a refused, unavailable or failed refresh reaches only the requests already waiting.
+///		cookie, unless a sign-out ends the session first; a refused, unavailable or failed refresh
+///		reaches only the requests already waiting.
 ///		The refresh belongs to no request, so an aborted request does not end it for the others.
 ///		Entries are held in process memory under a hash of the refresh token, never the token.
 /// </summary>
@@ -35,7 +36,7 @@ internal sealed class DmAuthSharedRefresh(
 
 	/// <summary>
 	///		Gets the outcome of redeeming <paramref name="refreshToken"/>, starting the refresh only
-	///		when none is running for that token and none completed within the reuse window.
+	///		when none is running for that token and no completed one is still held for reuse.
 	/// </summary>
 	/// <param name="refreshToken">
 	///		The refresh token saved in the session.
@@ -53,7 +54,7 @@ internal sealed class DmAuthSharedRefresh(
 		string refreshToken,
 		CancellationToken cancellationToken)
 	{
-		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
+		var key = CreateKey(refreshToken);
 		DmAuthHeldRefresh? held;
 		var starts = false;
 
@@ -83,6 +84,39 @@ internal sealed class DmAuthSharedRefresh(
 	}
 
 	/// <summary>
+	///		Ends the reuse of every completed refresh that left <paramref name="refreshToken"/> in the
+	///		session, so a request that still carries the cookie from before that refresh gets no
+	///		session from it. A refresh that still runs is not affected.
+	/// </summary>
+	/// <param name="refreshToken">
+	///		The refresh token saved in the session that is being signed out.
+	/// </param>
+	public void EndReuse(string refreshToken)
+	{
+		var key = CreateKey(refreshToken);
+
+		lock (_lock)
+		{
+			// An entry's key is the hash of the token redeemed, while the session holds the token the
+			// answer carried. It still holds the redeemed one where the answer carried none.
+			var saved = _held
+				.Where(entry =>
+					entry.Value.Tokens is { } tokens
+						&& (tokens.RefreshToken is null
+							? entry.Key == key
+							: tokens.RefreshToken == refreshToken))
+				.ToList();
+
+			foreach (var (savedKey, held) in saved)
+			{
+				Drop(
+					savedKey,
+					held);
+			}
+		}
+	}
+
+	/// <summary>
 	///		Stops the timers of the entries still held.
 	/// </summary>
 	public void Dispose()
@@ -97,6 +131,9 @@ internal sealed class DmAuthSharedRefresh(
 			_held.Clear();
 		}
 	}
+
+	private static string CreateKey(string refreshToken) =>
+		Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
 
 	private async Task RunAsync(
 		string key,
@@ -135,7 +172,8 @@ internal sealed class DmAuthSharedRefresh(
 		{
 			HoldForReuse(
 				key,
-				held);
+				held,
+				outcome.Tokens!);
 		}
 		else
 		{
@@ -149,13 +187,15 @@ internal sealed class DmAuthSharedRefresh(
 
 	private void HoldForReuse(
 		string key,
-		DmAuthHeldRefresh held)
+		DmAuthHeldRefresh held,
+		DmAuthTokenResponse tokens)
 	{
 		// The timer would otherwise keep the starting request's execution context for the window.
 		using var flow = ExecutionContext.SuppressFlow();
 
 		lock (_lock)
 		{
+			held.Tokens = tokens;
 			held.ReusableUntil = timeProvider.GetUtcNow() + _reuseWindow;
 			held.Expiry = timeProvider.CreateTimer(
 				_ =>

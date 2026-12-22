@@ -47,7 +47,8 @@ internal sealed class DmAuthTokenClient(
 	///		Refreshed, with the new tokens, when DM Auth answered a success status with an access
 	///		token; refused when it answered 400 or 401; unavailable for everything else: discovery
 	///		failed or names no token endpoint, the call threw or timed out, DM Auth answered another
-	///		status, or a success body held no access token.
+	///		status, or a success body was not JSON, held no access token, or held a string that cannot
+	///		be read.
 	/// </returns>
 	/// <exception cref="OperationCanceledException">
 	///		Thrown when <paramref name="cancellationToken"/> is cancelled.
@@ -265,23 +266,36 @@ internal sealed class DmAuthTokenClient(
 
 		using (document)
 		{
-			var root = document.RootElement;
-			var accessToken = ReadString(root, "access_token");
-
-			if (string.IsNullOrEmpty(accessToken))
+			try
 			{
+				var root = document.RootElement;
+				var accessToken = ReadString(root, "access_token");
+
+				if (string.IsNullOrEmpty(accessToken))
+				{
+					logger.LogWarning(
+						"DM Auth token refresh at {Endpoint} answered {StatusCode} without an access_token.",
+						tokenEndpoint,
+						(int)response.StatusCode);
+					return null;
+				}
+
+				return new DmAuthTokenResponse(
+					accessToken,
+					ReadString(root, "refresh_token"),
+					ReadString(root, "id_token"),
+					ReadExpiresIn(root));
+			}
+			catch (InvalidOperationException)
+			{
+				// Parsing does not decode the strings, so one that is not valid text, such as the
+				// escape of an unpaired surrogate, throws only when it is read.
 				logger.LogWarning(
-					"DM Auth token refresh at {Endpoint} answered {StatusCode} without an access_token.",
+					"DM Auth token refresh at {Endpoint} answered {StatusCode} with a string that cannot be read.",
 					tokenEndpoint,
 					(int)response.StatusCode);
 				return null;
 			}
-
-			return new DmAuthTokenResponse(
-				accessToken,
-				ReadString(root, "refresh_token"),
-				ReadString(root, "id_token"),
-				ReadExpiresIn(root));
 		}
 	}
 

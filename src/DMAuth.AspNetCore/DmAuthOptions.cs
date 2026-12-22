@@ -69,6 +69,10 @@ public sealed class DmAuthOptions
 	///		<c>application/problem+json</c> body titled <c>Sign-in is required.</c> or
 	///		<c>Access is denied.</c>. The endpoint <see cref="DmAuthDefaults.LoginPath"/> still signs
 	///		in through DM Auth.
+	///		With either value, a request to a protected endpoint whose session could not be refreshed
+	///		because DM Auth was unavailable answers 503 instead, with an
+	///		<c>application/problem+json</c> body titled <c>The session could not be refreshed.</c>, and
+	///		keeps its session cookie.
 	/// </summary>
 	public bool ApiMode { get; set; }
 }

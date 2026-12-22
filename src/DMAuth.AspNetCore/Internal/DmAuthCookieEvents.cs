@@ -21,6 +21,7 @@ namespace DMAuth.AspNetCore.Internal;
 /// </param>
 /// <param name="apiMode">
 ///		Whether a challenge and a forbid answer 401 and 403 ProblemDetails instead of a redirect.
+///		A challenge in a request whose refresh was unavailable answers 503 either way.
 /// </param>
 internal sealed class DmAuthCookieEvents(
 	DmAuthSharedRefresh sharedRefresh,

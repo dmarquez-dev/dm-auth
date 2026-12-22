@@ -5,13 +5,17 @@ using Microsoft.AspNetCore.Http;
 namespace DMAuth.AspNetCore.Internal;
 
 /// <summary>
-///		Ends the app's DM Auth session: deletes the session cookie, then revokes the saved refresh
-///		token at DM Auth.
+///		Ends the app's DM Auth session: deletes the session cookie, ends the reuse of the refresh
+///		that saved its tokens, then revokes the saved refresh token at DM Auth.
 /// </summary>
+/// <param name="sharedRefresh">
+///		The shared refresh, which may still hold the session's tokens for reuse.
+/// </param>
 /// <param name="tokenClient">
 ///		The client that revokes the refresh token at DM Auth.
 /// </param>
 internal sealed class DmAuthSignOut(
+	DmAuthSharedRefresh sharedRefresh,
 	DmAuthTokenClient tokenClient)
 		: IDmAuthSignOut
 {
@@ -47,6 +51,10 @@ internal sealed class DmAuthSignOut(
 
 		if (!string.IsNullOrEmpty(refreshToken))
 		{
+			// Before DM Auth is called, so a slow or failed revocation does not leave the session's
+			// tokens to a request that still carries the cookie from before the refresh.
+			sharedRefresh.EndReuse(refreshToken);
+
 			await tokenClient.RevokeAsync(
 				refreshToken,
 				cancellationToken);

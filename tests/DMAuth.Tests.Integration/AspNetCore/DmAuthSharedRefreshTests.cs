@@ -82,6 +82,45 @@ public class DmAuthSharedRefreshTests(IntegrationTestFactory factory)
 		host.Backchannel.CountRefreshGrants().Should().Be(2);
 	}
 
+	// DM Auth answers the refresh in the first case and rotates the refresh token. The second case's
+	// answer carries no refresh token, so the session keeps the one it redeemed.
+	[Theory]
+	[InlineData(null)]
+	[InlineData("""{"access_token":"new-access-token","token_type":"Bearer","expires_in":900}""")]
+	public async Task AuthenticatedRequest_WithOldCookieAfterSignOut_RefreshesAgainAndGetsNoSession(string? refreshAnswer)
+	{
+		// Arrange
+		await using var host = await StartHostWithExpiredSessionAsync();
+		var oldCookies = host.GetAppCookieHeader();
+		host.Backchannel.Intercept(request =>
+			refreshAnswer is not null
+				&& request.RequestUri!.AbsolutePath == DmAuthBackchannelExtensions.TokenPath
+					? new HttpResponseMessage(HttpStatusCode.OK)
+					{
+						Content = new StringContent(refreshAnswer),
+					}
+					: null);
+		using var refreshing = await GetProtectedAsync(host);
+		refreshing.StatusCode.Should().Be(HttpStatusCode.OK);
+		host.Backchannel.CountRefreshGrants().Should().Be(1);
+		host.Backchannel.Intercept(null);
+		using var logout = await PostLogoutAsync(host);
+		logout.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+		// Act
+		using var response = await host.GetAppWithCookiesAsync(
+			ClientAppEndpoints.ProtectedPath,
+			oldCookies,
+			TestCancellationToken);
+
+		// Assert
+		response.StatusCode.Should().NotBe(HttpStatusCode.OK);
+		SetCookieHeaders.Read(response).Should().NotContain(setCookie =>
+			setCookie.Name == DmAuthDefaults.SessionCookieName
+				&& setCookie.Value.Length > 0);
+		host.Backchannel.CountRefreshGrants().Should().Be(2);
+	}
+
 	[Fact]
 	public async Task AuthenticatedRequest_WhenWaitingRequestIsAborted_OtherRequestReturns200WithOneRefresh()
 	{
@@ -193,6 +232,18 @@ public class DmAuthSharedRefreshTests(IntegrationTestFactory factory)
 		host.GetAppAsync(
 			ClientAppEndpoints.ProtectedPath,
 			TestCancellationToken);
+
+	private async Task<HttpResponseMessage> PostLogoutAsync(ClientAppHost host)
+	{
+		using var request = new HttpRequestMessage(
+			HttpMethod.Post,
+			new Uri(ClientAppHost.AppOrigin + DmAuthDefaults.LogoutPath));
+		request.Headers.Add("X-Requested-With", "XMLHttpRequest");
+
+		return await host.Browser.SendAsync(
+			request,
+			TestCancellationToken);
+	}
 
 	private Task<ClientAppHost> StartHostAsync() =>
 		SignedInClientApp.StartAsync(
