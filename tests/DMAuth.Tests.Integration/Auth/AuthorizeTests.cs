@@ -1,6 +1,7 @@
 using DMAuth.Application.Features.Clients.Register;
 using DMAuth.Tests.Integration.Common;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
@@ -63,6 +64,7 @@ public class AuthorizeTests(IntegrationTestFactory factory)
 	[Fact]
 	public async Task Authorize_WhenUnauthenticated_RedirectsToLoginPage()
 	{
+		// Arrange
 		var suffix = Guid.NewGuid().ToString("N")[..8];
 		var authenticatedClient = await factory.CreateAuthenticatedClientAsync(
 			$"authlogin-{suffix}@example.com",
@@ -70,18 +72,26 @@ public class AuthorizeTests(IntegrationTestFactory factory)
 			cancellationToken: TestCancellationToken);
 
 		var (oauthClientId, redirectUri) = await RegisterClientAsync(authenticatedClient);
+		var authorizeUrl = BuildAuthorizeUrl(oauthClientId, redirectUri);
 
 		var unauthClient = factory.CreateClient(new WebApplicationFactoryClientOptions
 		{
 			AllowAutoRedirect = false
 		});
 
+		// Act
 		var response = await unauthClient.GetAsync(
-			BuildAuthorizeUrl(oauthClientId, redirectUri),
+			authorizeUrl,
 			TestCancellationToken);
 
+		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Redirect);
-		response.Headers.Location!.OriginalString.Should().StartWith("/login?returnUrl=");
+		var location = response.Headers.Location!.OriginalString;
+		var query = QueryHelpers.ParseQuery(location[location.IndexOf('?')..]);
+
+		using var assertionScope = new AssertionScope();
+		location.Should().StartWith("/login?returnUrl=%2Fconnect%2Fauthorize%3F");
+		query["returnUrl"].ToString().Should().Be(authorizeUrl);
 	}
 
 	[Fact]
@@ -108,7 +118,8 @@ public class AuthorizeTests(IntegrationTestFactory factory)
 
 		// Assert
 		response.StatusCode.Should().Be(HttpStatusCode.Redirect);
-		response.Headers.Location!.OriginalString.Should().StartWith("https://spa.example.test/login?returnUrl=");
+		response.Headers.Location!.OriginalString.Should().StartWith(
+			"https://spa.example.test/login?returnUrl=%2Fconnect%2Fauthorize%3F");
 	}
 
 	[Fact]
