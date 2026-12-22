@@ -13,14 +13,17 @@ public static class DmAuthEndpointRouteBuilderExtensions
 	///		Maps <c>GET</c> <see cref="DmAuthDefaults.LoginPath"/> and <c>POST</c>
 	///		<see cref="DmAuthDefaults.LogoutPath"/>, both allowing anonymous access so an app's
 	///		fallback policy cannot turn them into challenges.
-	///		The login endpoint takes a <c>returnUrl</c> query parameter and honours it only when it
-	///		is local: exactly <c>/</c>, or a single <c>/</c> followed by neither <c>/</c> nor
-	///		<c>\</c>; anything else resolves to <c>/</c>. A signed-in user is redirected there at
-	///		once; anyone else is challenged to sign in at DM Auth, with or without
-	///		<see cref="DmAuthOptions.ApiMode"/>, and redirected there after the callback. A request
-	///		whose session could not be refreshed because DM Auth was unavailable is answered
-	///		<c>503 Service Unavailable</c> with a ProblemDetails body instead, and keeps its session
-	///		cookie.
+	///		The login endpoint takes a <c>returnUrl</c> query parameter and honours it when it is
+	///		local: exactly <c>/</c>, or a single <c>/</c> followed by neither <c>/</c> nor <c>\</c>,
+	///		with no control character. It also honours an absolute URL on an origin listed in
+	///		<see cref="DmAuthOptions.AllowedReturnOrigins"/>, which is empty by default, unless the URL
+	///		holds user information, a backslash, whitespace or a control character. Anything else
+	///		resolves to <c>/</c>. A return URL with non-ASCII characters is redirected to in its
+	///		encoded form. A signed-in user is redirected there at once; anyone else is challenged to
+	///		sign in at DM Auth, with or without <see cref="DmAuthOptions.ApiMode"/>, and redirected
+	///		there after the callback. A request whose session could not be refreshed because DM Auth
+	///		was unavailable is answered <c>503 Service Unavailable</c> with a ProblemDetails body
+	///		instead, and keeps its session cookie.
 	///		The logout endpoint reads no body and requires the header
 	///		<c>X-Requested-With: XMLHttpRequest</c>, exactly one value matched ordinally, as its guard
 	///		against cross-site request forgery. It checks the header before the session: without it,

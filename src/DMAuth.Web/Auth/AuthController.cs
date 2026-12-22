@@ -76,6 +76,8 @@ public sealed class AuthController(
 	///		Validates an OAuth 2.0 authorization request and orchestrates the redirect flow:
 	///		unauthenticated users are sent to the login page, authenticated users with insufficient
 	///		consent are sent to the consent page.
+	///		The login page receives this request's path and query, without its origin, as
+	///		<c>returnUrl</c>.
 	/// </summary>
 	/// <param name="request">
 	///		The OAuth 2.0 authorization request parameters.
@@ -112,7 +114,7 @@ public sealed class AuthController(
 
 		if (!currentUserService.IsAuthenticated)
 		{
-			var returnUrl = QueryString.Create("returnUrl", Request.GetDisplayUrl());
+			var returnUrl = QueryString.Create("returnUrl", Request.GetEncodedPathAndQuery());
 			return Redirect($"{_clientBaseUrl}/login{returnUrl}");
 		}
 

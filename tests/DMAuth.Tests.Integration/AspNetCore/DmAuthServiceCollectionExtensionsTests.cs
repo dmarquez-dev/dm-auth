@@ -267,6 +267,102 @@ public class DmAuthServiceCollectionExtensionsTests
 			.Which.Message.Should().Contain("SignInFailureRedirectUri");
 	}
 
+	/// <summary>
+	///		Verifies that an entry that is not a bare http or https origin fails registration, even
+	///		after a valid one, with a message that names the setting and not the entry's value.
+	/// </summary>
+	/// <param name="entry">
+	///		The invalid entry.
+	/// </param>
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	[InlineData("   ")]
+	[InlineData("localhost:5173")]
+	[InlineData("//localhost:5173")]
+	[InlineData("/relative/path")]
+	[InlineData("file:///relative/path")]
+	[InlineData("ftp://files.example")]
+	[InlineData("http://localhost:5173/")]
+	[InlineData("http://localhost:5173/app")]
+	[InlineData("http://localhost:5173?a=b")]
+	[InlineData("http://localhost:5173#a")]
+	[InlineData("http://user@localhost:5173")]
+	[InlineData(" http://localhost:5173")]
+	public void AddDmAuth_WithInvalidAllowedReturnOrigin_ThrowsInvalidOperationExceptionNamingSettingNotValue(string? entry)
+	{
+		// Arrange
+		var services = new ServiceCollection();
+
+		// Act
+		var addDmAuth = () =>
+			services.AddDmAuth(options =>
+			{
+				ConfigureValid(options);
+				options.AllowedReturnOrigins = ["https://app.example.com", entry!];
+			});
+
+		// Assert
+		var message = addDmAuth.Should().Throw<InvalidOperationException>().Which.Message;
+		message.Should().Contain("AllowedReturnOrigins");
+
+		if (!string.IsNullOrWhiteSpace(entry))
+		{
+			message.Should().NotContain(entry);
+		}
+	}
+
+	/// <summary>
+	///		Verifies that bare http and https origins, with and without a port, are accepted.
+	/// </summary>
+	[Fact]
+	public void AddDmAuth_WithValidAllowedReturnOrigins_DoesNotThrow()
+	{
+		// Arrange
+		var services = new ServiceCollection();
+
+		// Act
+		var addDmAuth = () =>
+			services.AddDmAuth(options =>
+			{
+				ConfigureValid(options);
+				options.AllowedReturnOrigins =
+				[
+					"http://localhost:5173",
+					"https://app.example.com",
+					"http://[::1]:5173",
+				];
+			});
+
+		// Assert
+		addDmAuth.Should().NotThrow();
+	}
+
+	/// <summary>
+	///		Verifies that a list set to null is accepted and counts as empty.
+	/// </summary>
+	[Fact]
+	public void AddDmAuth_WithNullAllowedReturnOrigins_TreatsListAsEmpty()
+	{
+		// Arrange
+		var services = new ServiceCollection();
+		var configuredOptions = new List<DmAuthOptions>();
+
+		// Act
+		var addDmAuth = () =>
+			services.AddDmAuth(options =>
+			{
+				ConfigureValid(options);
+				options.AllowedReturnOrigins = null;
+				configuredOptions.Add(options);
+			});
+
+		// Assert
+		addDmAuth.Should().NotThrow();
+		configuredOptions.Should().ContainSingle()
+			.Which.AllowedReturnOrigins.Should().BeEmpty();
+	}
+
 	private static ServiceProvider BuildProvider() =>
 		BuildProvider(options =>
 		{

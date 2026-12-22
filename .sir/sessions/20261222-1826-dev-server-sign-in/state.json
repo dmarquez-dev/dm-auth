@@ -1,0 +1,83 @@
+{
+  "session": "20261222-1826-dev-server-sign-in",
+  "updatedAt": "2026-12-22T21:00:35Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261222-1826-dev-server-sign-in",
+  "branch": "feat/dev-server-sign-in",
+  "verification": [
+    {
+      "command": "dotnet build src/DM-Auth.sln",
+      "runnable": true,
+      "probe": "Build succeeded. 0 Warning(s) 0 Error(s)"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Unit --no-build",
+      "runnable": true,
+      "probe": "Passed!  - Failed:     0, Passed:   408, Skipped:     0, Total:   408, Duration: 1 s"
+    },
+    {
+      "command": "dotnet test tests/DMAuth.Tests.Integration --no-build",
+      "runnable": true,
+      "probe": "Passed!  - Failed:     0, Passed:   429, Skipped:     0, Total:   429, Duration: 39 s"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "Tests  198 passed (198)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "✓ built in 208ms"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "✖ 8 problems (0 errors, 8 warnings)"
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "startRef": "5ca6e046b265fb57e2cd2e883264f6e32e7b27a0", "commit": "ddb4b21309f5f399b6c7f9aa3be52fde815c9060", "model": "opus" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "startRef": "5ca6e046b265fb57e2cd2e883264f6e32e7b27a0", "commit": "b4fba0543d30e38add966dca9aec887658b85696", "model": "opus" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "startRef": "b4fba0543d30e38add966dca9aec887658b85696", "commit": "5e5c8bea72f70f6804234695615b48c3a092a9a5", "model": "opus" },
+    { "id": "T4", "status": "done", "revisionRounds": 1, "startRef": "5e5c8bea72f70f6804234695615b48c3a092a9a5", "commit": "f8b5a66f101f08c283105404df6acd48bc7d69c5", "model": "opus", "note": "Revision round 1 is the Gate 3 fix of advisories A1 and A2, committed on top of the task's first commit e49e6fb." }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "taskId": "T3",
+      "question": "T3 criterion 16 asks for an XML doc comment on every type and member, citing the project's C# conventions, whose rule says every public type, member and parameter. Three new private members have no doc comment. Which text governs?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Amend to \"public\": correct criterion 16 to match the project's convention and commit the code as reviewed.",
+      "options": [
+        {
+          "summary": "Amend criterion 16 to say public, as the cited rule does, and leave the code as reviewed",
+          "rationale": "The criterion presents itself as the project's rule and misquotes it; the package's existing private fields carry no doc comment.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [".sir/disciplines/csharp-style.md:91", "src/DMAuth.AspNetCore/Internal/DmAuthSharedRefresh.cs:32-35", "src/DMAuth.AspNetCore/Endpoints/DmAuthLogoutEndpoint.cs:16-18"]
+          }
+        },
+        {
+          "summary": "Keep criterion 16 as signed and add the three doc comments in a revision round",
+          "rationale": "Meets the signed text to the letter, at the cost of a revision round, a re-review and three private members documented unlike their neighbours.",
+          "evidence": {
+            "kind": "repo",
+            "sources": ["src/DMAuth.AspNetCore/Internal/DmAuthAllowedReturnOrigins.cs:13", "tests/DMAuth.Tests.Integration/AspNetCore/DmAuthAllowedReturnOriginsTests.cs:25,27"]
+          }
+        }
+      ]
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E1",
+      "artifact": "manifest.json",
+      "before": "T3 criterion 16: an XML doc comment on every type and member",
+      "after": "T3 criterion 16: an XML doc comment on every public type, member and parameter",
+      "inFlight": []
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 1, "reviewRounds": 1 }
+}

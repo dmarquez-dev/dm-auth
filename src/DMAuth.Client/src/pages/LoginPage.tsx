@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 
 import { authApi } from '../api/authApi'
-import { isApiAuthorizeUrl } from '../api/client'
+import { apiUrl, isApiAuthorizeUrl, isAppRelativePath } from '../api/client'
 
 const schema = z.object({
   email: z.string().min(1, 'Email is required').email('Enter a valid email'),
@@ -18,9 +18,10 @@ type FormValues = z.infer<typeof schema>
 
 const DEFAULT_RETURN_URL = '/dashboard'
 
-// App-relative: a single leading slash. `//host` and `/\host` are protocol-relative to a browser.
-const isAppRelativePath = (url: string) =>
-  url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\')
+// The router takes any app-relative path except one under /connect/: those belong to the API.
+const isRouterPath = (url: string) =>
+  isAppRelativePath(url) &&
+  !new URL(url, window.location.origin).pathname.startsWith('/connect/')
 
 export function LoginPage() {
   const queryClient = useQueryClient()
@@ -41,9 +42,9 @@ export function LoginPage() {
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
       if (isApiAuthorizeUrl(returnUrl)) {
         // Resume an OAuth authorization on the API; the router cannot reach it.
-        window.location.assign(returnUrl)
+        window.location.assign(isAppRelativePath(returnUrl) ? apiUrl(returnUrl) : returnUrl)
       } else {
-        navigate(isAppRelativePath(returnUrl) ? returnUrl : DEFAULT_RETURN_URL, { replace: true })
+        navigate(isRouterPath(returnUrl) ? returnUrl : DEFAULT_RETURN_URL, { replace: true })
       }
     } catch (error) {
       const message =

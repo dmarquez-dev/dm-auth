@@ -1,7 +1,9 @@
+using DMAuth.AspNetCore.Internal;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DMAuth.AspNetCore.Endpoints;
 
@@ -21,7 +23,14 @@ internal static class DmAuthLoginEndpoint
 	/// </param>
 	/// <param name="returnUrl">
 	///		The <c>returnUrl</c> query parameter, or <see langword="null"/> when the request has none.
-	///		Only a local return URL is honoured; anything else resolves to <c>/</c>.
+	///		A local return URL is honoured, and so is an absolute one on an origin of
+	///		<see cref="DmAuthOptions.AllowedReturnOrigins"/>, which is empty by default; anything else
+	///		resolves to <c>/</c>.
+	/// </param>
+	/// <param name="allowedOrigins">
+	///		The listed origins, received by injection. The attribute is required: without it, an app
+	///		that maps the endpoints and never registers the package would have this parameter inferred
+	///		as a request body, which a <c>GET</c> endpoint cannot have, and every route would fail.
 	/// </param>
 	/// <returns>
 	///		A <c>302</c> to the resolved return URL, or an OpenID Connect challenge to DM Auth, which
@@ -30,9 +39,12 @@ internal static class DmAuthLoginEndpoint
 	/// </returns>
 	public static async Task<IResult> HandleAsync(
 		HttpContext httpContext,
-		string? returnUrl)
+		string? returnUrl,
+		[FromServices] DmAuthAllowedReturnOrigins allowedOrigins)
 	{
-		var resolvedReturnUrl = DmAuthReturnUrl.Resolve(returnUrl);
+		var resolvedReturnUrl = DmAuthReturnUrl.Resolve(
+			returnUrl,
+			allowedOrigins);
 
 		var authentication = await httpContext.AuthenticateAsync(
 			CookieAuthenticationDefaults.AuthenticationScheme);

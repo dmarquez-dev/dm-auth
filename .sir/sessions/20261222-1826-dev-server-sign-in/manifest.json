@@ -1,0 +1,120 @@
+{
+  "session": "20261222-1826-dev-server-sign-in",
+  "createdAt": "2026-12-22T18:56:43Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": [
+    "contracts/C1-authorize-return-url.md"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Resume an authorization from an app-relative return URL in the client",
+      "agent": "sir-frontend-engineer",
+      "domain": "frontend",
+      "owns": [
+        "src/DMAuth.Client/src/api/client.ts",
+        "src/DMAuth.Client/src/api/client.test.ts",
+        "src/DMAuth.Client/src/pages/LoginPage.tsx",
+        "src/DMAuth.Client/src/pages/LoginPage.test.tsx"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "With VITE_API_BASE_URL unset, signing in on /login with the returnUrl /connect/authorize?client_id=x calls window.location.assign once with /connect/authorize?client_id=x and does not show the dashboard. A LoginPage.test.tsx test shows it, and it fails at the task's start.",
+        "With VITE_API_BASE_URL set to https://api.example.test/, signing in with the returnUrl /connect/authorize?client_id=x calls window.location.assign once with https://api.example.test/connect/authorize?client_id=x. A LoginPage.test.tsx test shows it, and it fails at the task's start.",
+        "Preserved behaviour, for the transition: an absolute returnUrl on the API's own origin whose path is exactly /connect/authorize still resumes. With VITE_API_BASE_URL set to https://api.example.test/, the existing test 'leaves the SPA for the API /connect/authorize returnUrl after a successful login' passes with its assertions unchanged.",
+        "The returnUrl /connect/authorizex lands on /dashboard and window.location.assign is not called. More generally, a return URL whose path is under /connect/ and is not exactly /connect/authorize is never handed to the router, which has no such route. A row of the 'falls back to /dashboard' it.each in LoginPage.test.tsx shows it for /connect/authorizex, and it fails at the task's start.",
+        "The returnUrls //evil/connect/authorize and https://evil/connect/authorize each land on /dashboard and window.location.assign is not called. Both are rows of the 'falls back to /dashboard' it.each. They pass at the task's start by design; both fail when the check for a single leading slash and the check of the target's origin are removed together.",
+        "The returnUrl /\\example.org lands on /dashboard and window.location.assign is not called, as a row of the same it.each. It passes at the task's start by design and fails when the app-relative check accepts any path with a leading slash.",
+        "A return URL holding a control character (U+0000 to U+001F, or U+007F) anywhere lands on /dashboard and window.location.assign is not called. Rows of the same it.each show it for a slash, a tab and /example.org, and for /clients followed by a tab; both fail at the task's start. The test source writes the character as an escape, never as a raw character.",
+        "client.test.ts covers both forms of the return URL (relative and absolute on the API origin) and no longer expects /connect/authorize to be rejected. It still covers the rejection, when the API is https://api.example.test/, of /connect/authorize/extra and /api/users/me on that origin, of https://evil.example/connect/authorize, and of //api.example.test/connect/authorize.",
+        "Every comment in the four owned files that says which return URLs are resumed, or which reach the router, is true of the final code. No comment cites a path under .sir/.",
+        "`npm --prefix src/DMAuth.Client run test` passes with no failed test, `npm --prefix src/DMAuth.Client run build` exits 0, and `npm --prefix src/DMAuth.Client run lint` reports 0 errors and no warning in the four owned files (the base reports 8 warnings, all in other files). The packages are installed first with `npm ci --legacy-peer-deps --prefix src/DMAuth.Client`, which changes no tracked file."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Send the authorize return URL as a path and query",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.Web/Auth/AuthController.cs",
+        "tests/DMAuth.Tests.Integration/Auth/AuthorizeTests.cs"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "An unauthenticated valid GET /connect/authorize with no Client:BaseUrl answers 302 with a Location that starts with /login?returnUrl=%2Fconnect%2Fauthorize%3F. Authorize_WhenUnauthenticated_RedirectsToLoginPage asserts it, and the assertion fails at the task's start.",
+        "In that same test, the Location's returnUrl parameter, decoded once, equals the path and query the test requested, including the percent-encoding inside redirect_uri. The assertion fails at the task's start, where the value begins with http://localhost.",
+        "With Client:BaseUrl set to https://spa.example.test, the Location starts with https://spa.example.test/login?returnUrl=%2Fconnect%2Fauthorize%3F. Authorize_WhenUnauthenticatedWithClientBaseUrl_RedirectsToSpaLoginPage asserts it, and the assertion fails at the task's start.",
+        "Preserved behaviour: the other tests in AuthorizeTests are unchanged and pass, among them the trailing-slash test and the 400 and 404 tests.",
+        "`dotnet build src/DM-Auth.sln` succeeds with 0 warnings, and `dotnet test tests/DMAuth.Tests.Integration --filter \"FullyQualifiedName~Auth.AuthorizeTests\"` passes. AuthController.cs keeps no using directive that only the old code needed."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Add AllowedReturnOrigins to DMAuth.AspNetCore and release it as 0.4.0",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj",
+        "src/DMAuth.AspNetCore/DmAuthEndpointRouteBuilderExtensions.cs",
+        "src/DMAuth.AspNetCore/DmAuthOptions.cs",
+        "src/DMAuth.AspNetCore/DmAuthServiceCollectionExtensions.cs",
+        "src/DMAuth.AspNetCore/Endpoints/DmAuthLoginEndpoint.cs",
+        "src/DMAuth.AspNetCore/Endpoints/DmAuthReturnUrl.cs",
+        "src/DMAuth.AspNetCore/Internal/DmAuthOptionsValidator.cs",
+        "src/DMAuth.AspNetCore/Internal/DmAuthAllowedReturnOrigins.cs",
+        "tests/DMAuth.Tests.Integration/AspNetCore/DmAuthAllowedReturnOriginsTests.cs",
+        "tests/DMAuth.Tests.Integration/AspNetCore/DmAuthServiceCollectionExtensionsTests.cs"
+      ],
+      "dependsOn": [
+        "T2"
+      ],
+      "acceptance": [
+        "DmAuthOptions has a public property AllowedReturnOrigins of type IList<string>, with a getter and a setter and an empty list as its default. It is the only public type or member the diff adds or changes in src/DMAuth.AspNetCore.",
+        "For a signed-in user, with http://localhost:5173 and https://app.example.com listed, GET /auth/login?returnUrl=<encoded URL> answers 302 to http://localhost:5173/orders?tab=1#top for exactly that return URL. A test in DmAuthAllowedReturnOriginsTests shows it, and it fails when the login endpoint honours local return URLs only.",
+        "With the same list, the return URLs HTTP://LOCALHOST:5173/orders and https://app.example.com:443/orders are honoured too: the letter case of the scheme and host, and an explicit default port, do not matter. A test shows each, and each fails when the origin is compared as a case-sensitive prefix of the raw return URL.",
+        "A user who is signed out returns to the listed origin after the sign-in callback: with DmAuth:AllowedReturnOrigins:0 set to http://localhost:5173 in an IConfiguration section bound to the options, signing in through /auth/login?returnUrl=http%3A%2F%2Flocalhost%3A5173%2Forders%3Ftab%3D1 ends with the /signin-oidc callback answering 302 to http://localhost:5173/orders?tab=1. A test shows it, so it also shows that the option binds from configuration. It fails when the login endpoint honours local return URLs only.",
+        "The Location sent for an accepted absolute return URL holds ASCII characters only, because Kestrel answers 500 for a Location with any other character. With http://localhost:5173 and http://m\\u00FCnchen.example listed, a return URL of http://localhost:5173/caf\\u00E9?q=\\u00E9 answers http://localhost:5173/caf%C3%A9?q=%C3%A9, and http://m\\u00FCnchen.example/a answers http://xn--mnchen-3ya.example/a. A test shows each, and each fails when the return URL is sent as given. The test source writes the characters as \\uXXXX escapes.",
+        "With http://localhost:5173 listed, each of these return URLs answers 302 to /: http://localhost:5174/, http://localhost/, https://localhost:5173/, http://localhost:5173@evil, http://localhost:5173.evil.com, //localhost:5173 and file:///localhost:5173. One theory covers all seven. Every row fails when the login endpoint honours every return URL; the first three also fail when only the host is compared, and the fourth and fifth also fail when the origin is compared as a prefix of the raw return URL.",
+        "With http://localhost:5173 listed, an absolute return URL on that origin answers 302 to / when it holds userinfo (http://user@localhost:5173/), a backslash, a space inside the path, a leading space, a tab, or U+007F. One theory covers all six. Every row fails when the login endpoint honours every return URL; the last five also fail when only the check for those characters is removed.",
+        "With a non-empty list, a local return URL still works as before: /orders?tab=1 answers 302 to /orders?tab=1. A test shows it.",
+        "The Location sent for a local return URL holds ASCII characters only: with the default empty list, /caf\\u00E9?q=\\u00E9 answers 302 to /caf%C3%A9?q=%C3%A9, and the already encoded /caf%C3%A9 answers 302 to /caf%C3%A9, not encoded a second time. Tests in DmAuthAllowedReturnOriginsTests show both. The first fails at the task's start, where the return URL is sent as given; the second passes there by design and fails when every percent sign is encoded again. The test source writes the characters as \\uXXXX escapes.",
+        "Preserved behaviour: with the default empty list, only local return URLs are honoured. tests/DMAuth.Tests.Integration/AspNetCore/Endpoints/DmAuthEndpointRouteBuilderExtensionsTests.cs is not changed by this task and all its tests pass.",
+        "AddDmAuth throws InvalidOperationException, with a message that contains AllowedReturnOrigins, when any entry of the list is one of: null, an empty string, spaces only, localhost:5173, //localhost:5173, /relative/path, file:///relative/path, ftp://files.example, http://localhost:5173/ (trailing slash), http://localhost:5173/app, http://localhost:5173?a=b, http://localhost:5173#a, http://user@localhost:5173, or http://localhost:5173 with a leading space. A theory covers every one with the bad entry placed after a valid one. It fails when only the first entry is checked, and when the validation call for this setting is removed.",
+        "The message of that exception does not contain the entry's value, for every row of the theory whose value is not blank. The test asserts it, and it fails when the value is added to the message.",
+        "AddDmAuth accepts http://localhost:5173, https://app.example.com and http://[::1]:5173 as entries, and treats a list set to null as empty rather than throwing. Tests show both; the null test fails when the null handling is removed.",
+        "An app that calls MapDmAuthEndpoints without AddDmAuth still answers its other endpoints: GET on an endpoint of its own, mapped in the same app, answers 200, as it does at the task's start. A test shows it. It fails when the allowed origins reach the login handler as an inferred handler parameter with no [FromServices] attribute, which makes every route of such an app answer 500.",
+        "The XML docs of DmAuthOptions.AllowedReturnOrigins, AddDmAuth (its exception list), MapDmAuthEndpoints, DmAuthLoginEndpoint, DmAuthReturnUrl and DmAuthOptionsValidator describe the final behaviour: which return URLs are honoured, what an entry must be, that a trailing slash and an empty entry fail registration, and that the default is empty. No doc or comment in src/DMAuth.AspNetCore still says that only a local return URL is honoured without the listed origins, and none cites a path under .sir/.",
+        "The new code follows these rules of the project's C# conventions: one type per file named after the type, an XML doc comment on every public type, member and parameter, descriptive lambda parameter names, and test names in the MethodName_Scenario_ExpectedResult form with Arrange, Act and Assert comments.",
+        "`dotnet msbuild src/DMAuth.AspNetCore/DMAuth.AspNetCore.csproj -getProperty:Version` prints 0.4.0 (0.3.0 at the task's start).",
+        "On the task's final tree, `dotnet build src/DM-Auth.sln` succeeds with 0 warnings and one run of `dotnet test src/DM-Auth.sln --no-build` after that build passes with no failed test."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Document AllowedReturnOrigins and separate front ends in both READMEs",
+      "agent": "sir-backend-engineer",
+      "domain": "backend",
+      "owns": [
+        "README.md",
+        "src/DMAuth.AspNetCore/README.md"
+      ],
+      "dependsOn": [
+        "T3"
+      ],
+      "acceptance": [
+        "The options table of each README (Optional Settings in README.md, the settings table in src/DMAuth.AspNetCore/README.md) has an AllowedReturnOrigins row that gives the default (empty: only local return URLs are honoured) and what an entry must be: an absolute http or https origin with no path, query, fragment or userinfo, and no trailing slash.",
+        "Each README says that an invalid entry, an empty one included, fails startup, and nothing in either contradicts it: the sentences saying that a null or empty value or optional setting counts as unset stay true of an empty list and do not read as covering an empty entry.",
+        "README.md no longer says 'Four more options', and any count of the options it gives matches its table.",
+        "The GET /auth/login text of each README says that a local return URL is honoured, that an absolute one is honoured only when its scheme, host and port equal a listed origin, that one holding userinfo, a backslash, whitespace or a control character is not, and that anything else goes to /. Neither README still says that only a local return URL is honoured, or that every absolute URL goes to /.",
+        "Each README has a front-end example that sets AllowedReturnOrigins in a JSON array under the DmAuth section, with http://localhost:5173 for Vite and http://localhost:4200 for Angular, as development configuration (appsettings.Development.json), and a Register or Configure step whose code binds it. The root README's existing Configure example sets three properties one by one, so the text shows how AllowedReturnOrigins is bound there too.",
+        "The front-end example of each README sends the browser to /auth/login with the return URL passed through encodeURIComponent.",
+        "Each README says that the package registers no CORS policy, so the app must allow the front end's origin, with credentials, for POST /auth/logout, including its X-Requested-With header, and that the script's request must include credentials.",
+        "Each README says which separate origins work: the session cookie is SameSite Lax, so script calls carry it only when the front end and the app are on the same site, meaning localhost on different ports with the same scheme, or subdomains of one domain; a front end on an unrelated domain can return from sign-in, but its script calls are not signed in.",
+        "Every C# example added or changed in the READMEs compiles against the package as T3 left it, in a throwaway project outside the worktree, and the CORS example answers a preflight from http://localhost:5173 for POST with x-requested-with with Access-Control-Allow-Origin, Access-Control-Allow-Credentials: true and the header allowed. The task report names the commands and their output.",
+        "The two READMEs agree with each other and with the XML docs of src/DMAuth.AspNetCore on every point above, and neither cites a path under .sir/ that this task added."
+      ]
+    }
+  ]
+}
