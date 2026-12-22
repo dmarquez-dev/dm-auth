@@ -1,0 +1,49 @@
+{
+  "id": "20261222-1826-dev-server-sign-in",
+  "name": "dev-server-sign-in",
+  "scope": "standard",
+  "branchType": "feat",
+  "integration": "pr",
+  "brief": "A sign-in started by a relying party must return to it when DM Auth's client runs behind the Vite dev proxy: the API sends the authorize return URL as an app-relative path, and the login page resumes exactly /connect/authorize on the API base. The DMAuth.AspNetCore package gains AllowedReturnOrigins, an exact-match list of front-end origins that GET /auth/login may return to, validated at startup, documented in both READMEs and released as 0.4.0.",
+  "status": "WRAPPED",
+  "started": "2026-12-22T18:26:50Z",
+  "ended": "2026-12-22T21:02:54Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "76c48d1f-50bb-451e-8084-c6445bfef2ed",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-22T18:26:50Z",
+      "ended": "2026-12-22T18:31:45Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "ad4bc6d4-f63d-4c7c-a5c0-e3d52f59f60c",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-22T18:33:48Z",
+      "ended": "2026-12-22T18:56:53Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "579933b7-a88f-46c6-a531-0fc3fc5ba5fa",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-22T18:57:37Z",
+      "ended": "2026-12-22T19:38:24Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "9ceb06f3-3a10-48a1-a90e-bc1bd7caee12",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-22T19:48:16Z",
+      "ended": "2026-12-22T21:02:54Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 4, "escalationsRaised": 1, "reviewRounds": 1 },
+  "pushed": true
+}
