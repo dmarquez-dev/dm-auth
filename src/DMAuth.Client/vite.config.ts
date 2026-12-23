@@ -12,7 +12,8 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      '/connect': {
+      // The trailing slash keeps the client's own /connected-apps route off the proxy.
+      '/connect/': {
         target: 'https://localhost:7259',
         changeOrigin: true,
         secure: false,
