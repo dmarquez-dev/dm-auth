@@ -1,0 +1,36 @@
+{
+  "session": "20261223-2006-client-failure-feedback",
+  "updatedAt": "2026-12-23T21:15:46Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261223-2006-client-failure-feedback",
+  "branch": "fix/client-failure-feedback",
+  "verification": [
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "8 problems (0 errors, 8 warnings)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "Run as two halves, --shard=1/2 and --shard=2/2, each with --maxWorkers=25%: Tests 145 passed (145) and Tests 174 passed (174)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "built in 419ms"
+    },
+    {
+      "command": "dotnet build src/DM-Auth.sln --no-restore",
+      "runnable": false,
+      "probe": "error NETSDK1004: Assets file '...\\samples\\DMAuth.AspNetCore.Sample\\obj\\project.assets.json' not found. Run a NuGet package restore to generate this file."
+    }
+  ],
+  "tasks": [
+    { "id": "T1", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "5a667b7592957cfb2268eb027f6c183686d4a14c", "commit": "914598aba16f529eceb4e9cd6f3d04222e5e06b9" },
+    { "id": "T2", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "914598aba16f529eceb4e9cd6f3d04222e5e06b9", "commit": "e48743d932aa1e85736c5a24fc5dcacfa2ebf465" },
+    { "id": "T3", "status": "done", "revisionRounds": 0, "model": "opus", "startRef": "e48743d932aa1e85736c5a24fc5dcacfa2ebf465", "commit": "8d0bb10ba8cbdef9d292c8bb1f0c829227473c28" }
+  ],
+  "escalations": [],
+  "amendments": [],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 }
+}
