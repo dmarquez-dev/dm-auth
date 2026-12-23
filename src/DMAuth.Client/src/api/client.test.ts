@@ -50,7 +50,15 @@ describe('apiClient — response interceptor', () => {
 
   it('does NOT redirect when the 401 is from /api/users/me (auth check)', async () => {
     const getHref = stubLocation('/dashboard')
-    const error = { config: { url: '/api/users/me' }, response: { status: 401 } }
+    const error = { config: { method: 'get', url: '/api/users/me' }, response: { status: 401 } }
+
+    await expect(getErrorHandler()(error)).rejects.toBe(error)
+    expect(getHref()).toBe('')
+  })
+
+  it('does NOT redirect when the auth check that answers 401 has its method in upper case', async () => {
+    const getHref = stubLocation('/dashboard')
+    const error = { config: { method: 'GET', url: '/api/users/me' }, response: { status: 401 } }
 
     await expect(getErrorHandler()(error)).rejects.toBe(error)
     expect(getHref()).toBe('')
@@ -58,11 +66,30 @@ describe('apiClient — response interceptor', () => {
 
   it('does NOT redirect when the 401 is from /api/users/me/change-password (wrong password)', async () => {
     const getHref = stubLocation('/profile')
-    const error = { config: { url: '/api/users/me/change-password' }, response: { status: 401 } }
+    const error = { config: { method: 'post', url: '/api/users/me/change-password' }, response: { status: 401 } }
 
     await expect(getErrorHandler()(error)).rejects.toBe(error)
     expect(getHref()).toBe('')
   })
+
+  it.each(['put', 'PUT'])('redirects when a profile save sent as %s to /api/users/me answers 401', async method => {
+    const getHref = stubLocation('/profile', '?tab=details')
+    const error = { config: { method, url: '/api/users/me' }, response: { status: 401 } }
+
+    await expect(getErrorHandler()(error)).rejects.toBe(error)
+    expect(getHref()).toBe('/login?returnUrl=%2Fprofile%3Ftab%3Ddetails')
+  })
+
+  it.each(['/api/users/me', '/api/users/me/change-password'])(
+    'redirects on a 401 from %s when the request config has no method',
+    async url => {
+      const getHref = stubLocation('/profile')
+      const error = { config: { url }, response: { status: 401 } }
+
+      await expect(getErrorHandler()(error)).rejects.toBe(error)
+      expect(getHref()).toBe('/login?returnUrl=%2Fprofile')
+    }
+  )
 
   it('does NOT redirect when already on /login', async () => {
     const getHref = stubLocation('/login')

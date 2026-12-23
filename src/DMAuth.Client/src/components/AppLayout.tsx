@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { useAuth } from '../auth/useAuth'
@@ -25,6 +25,16 @@ const ContentFallback = (
 
 export function AppLayout() {
   const { user, logout } = useAuth()
+  const [signOutFailed, setSignOutFailed] = useState(false)
+
+  const handleSignOut = async () => {
+    setSignOutFailed(false)
+    try {
+      await logout()
+    } catch {
+      setSignOutFailed(true)
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -40,9 +50,12 @@ export function AppLayout() {
           </ul>
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 wide:ml-auto">
             <span className="min-w-0 wrap-anywhere text-muted">{user?.email}</span>
-            <button type="button" onClick={logout} className="btn-quiet">Sign out</button>
+            <button type="button" onClick={handleSignOut} className="btn-quiet">Sign out</button>
           </div>
         </nav>
+        {signOutFailed && (
+          <p role="alert" className="banner-danger mt-3">Could not sign you out. Try again.</p>
+        )}
       </header>
       <main className="flex-1 px-4 py-8 wide:px-10">
         <Suspense fallback={ContentFallback}>
