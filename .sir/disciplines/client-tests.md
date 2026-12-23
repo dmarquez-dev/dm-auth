@@ -89,7 +89,7 @@ Every new unit, component, and e2e test file in `src/DMAuth.Client` follows thes
 - Authenticate the shared user once in `auth.setup.ts` and save it with `storageState`; never log in at the start of every test.
 - A test that mutates the signed-in user's own account data (display name, password) takes the `freshUser` fixture, imported with `test` and `expect` from `tests/e2e/fixtures/auth.ts`; the fixture registers a unique user, signs in, and leaves `page` on `/dashboard`.
 - A new user's email and username carry a unique suffix drawn per test (`randomBytes(4)` on every `freshUser` fixture call) so tests never collide on database rows.
-- After sign-in, navigate by clicking sidebar nav links (client-side routing), not `page.goto`; a full-page navigation discards the query cache.
+- After sign-in, navigate by clicking the header navigation links (client-side routing), not `page.goto`; a full-page navigation discards the query cache.
 
 ## Playwright: locators
 
@@ -97,7 +97,7 @@ Every new unit, component, and e2e test file in `src/DMAuth.Client` follows thes
 - Add a `data-testid` only when no semantic locator fits.
 - Never use CSS selectors or XPath.
 - Match names exactly with `{ exact: true }` or an anchored regex (`/^Create$/i`) wherever a substring would match more than one element.
-- Scope locators to `page.locator('main')` when the same text also appears in the sidebar.
+- Scope locators to `page.locator('main')` when the same text also appears in the header navigation.
 - Narrow among similar elements with `.filter({ hasText: ... })` chained from a role locator.
 - Treat `npx playwright codegen` output as a draft: review and simplify every generated locator before committing.
 

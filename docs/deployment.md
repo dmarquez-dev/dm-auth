@@ -570,7 +570,7 @@ Every deployed build carries one version, `MAJOR.MINOR.PATCH+<7-character sha>`,
 
 The job `Compute the version` computes the value once per run, with `.github/scripts/compute-version.mjs`, and both package jobs stamp that one value: `Package the API` passes it to `dotnet publish` as `-p:InformationalVersion`, and `Package the SPA` builds the client with it as `VITE_APP_VERSION`. A pull request never runs the job.
 
-Local and other unstamped builds (`dotnet build`, `dotnet run`, `dotnet publish` with no version passed, or the client built or served without `VITE_APP_VERSION`) read `1.0.0-dev`. The running API serves its version without a session at `GET /api/version`, as `{"version":"<version>"}`, and the SPA shows it in the footer of the signed-in sidebar and of the public pages. After a deploy both read the version the run's `Compute the version` log printed, `Version: <version>`.
+Local and other unstamped builds (`dotnet build`, `dotnet run`, `dotnet publish` with no version passed, or the client built or served without `VITE_APP_VERSION`) read `1.0.0-dev`. The running API serves its version without a session at `GET /api/version`, as `{"version":"<version>"}`, and the SPA shows it in the page footer when signed in, and under the form on the sign-in and create-account pages. After a deploy both read the version the run's `Compute the version` log printed, `Version: <version>`.
 
 ## 13. Deploy the SPA with the CI/CD workflow
 

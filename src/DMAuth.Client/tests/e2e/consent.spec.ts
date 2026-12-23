@@ -54,7 +54,7 @@ test.describe('Consent page', () => {
     const { challenge } = pkce()
     await page.goto(consentURL(challenge))
 
-    await expect(page.getByText('E2E Consent Client')).toBeVisible()
+    await expect(page.locator('main').getByText('E2E Consent Client', { exact: true })).toBeVisible()
     await expect(page.getByText(oAuthClientId)).not.toBeVisible()
     await expect(page.getByText('OpenID')).toBeVisible()
     await expect(page.getByText('Profile')).toBeVisible()
