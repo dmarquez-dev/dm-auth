@@ -1,91 +1,110 @@
-import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { clientApi } from '../api/clientApi'
-import { useAuth } from '../auth/useAuth'
 
-function StatCard({
-  label,
-  value,
-  loading,
-}: {
-  label: string
-  value: string | number
-  loading: boolean
-}) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white px-6 py-5">
-      <p className="text-sm text-gray-500">{label}</p>
-      {loading ? (
-        <div className="mt-2 h-7 w-16 animate-pulse rounded bg-gray-200" />
-      ) : (
-        <p className="mt-1 text-2xl font-semibold text-gray-900">{value}</p>
-      )}
-    </div>
-  )
-}
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import type { OAuthClient } from '../types/client'
+import type { UserConsent } from '../types/consent'
+import { clientApi } from '../api/clientApi'
+import { consentApi } from '../api/consentApi'
+import { apiErrorMessage } from '../api/errorMessage'
+import { useAuth } from '../auth/useAuth'
+import { ClientTable } from '../components/ClientTable'
+import { ConnectionBoard } from '../components/ConnectionBoard'
+import { prefersReducedMotion } from '../components/prefersReducedMotion'
+
+/** How long animate-card-leave takes, its delay included. */
+const CARD_LEAVE_MS = 750
+
+const byActiveThenNewest = (left: OAuthClient, right: OAuthClient) =>
+  Number(right.isActive) - Number(left.isActive) || Date.parse(right.createdAt) - Date.parse(left.createdAt)
+
+const byNewestGrant = (left: UserConsent, right: UserConsent) =>
+  Date.parse(right.grantedAt) - Date.parse(left.grantedAt)
 
 export function DashboardPage() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const appsHeadingRef = useRef<HTMLHeadingElement>(null)
+  const withdrawalRef = useRef<{ consentId: string; timer: number } | null>(null)
+  const [leavingConsentId, setLeavingConsentId] = useState<string | null>(null)
 
-  const { data: clients, isLoading: clientsLoading } = useQuery({
+  const { data: clients, isError: hasClientsFailed } = useQuery({
     queryKey: ['clients'],
-    queryFn: () => clientApi.listClients().then(r => r.data),
+    queryFn: () => clientApi.listClients().then(response => response.data),
   })
 
+  const { data: consents, isError: hasConsentsFailed } = useQuery({
+    queryKey: ['consents'],
+    queryFn: () => consentApi.listConsents().then(response => response.data),
+  })
+
+  // The app is taken out of the cached list first, so it stays away while the refresh runs or if it fails.
+  const removeConsent = useCallback((consentId: string) => {
+    withdrawalRef.current = null
+    queryClient.setQueryData<UserConsent[]>(['consents'], current =>
+      current?.filter(consent => consent.consentId !== consentId)
+    )
+    void queryClient.invalidateQueries({ queryKey: ['consents'] })
+    setLeavingConsentId(null)
+  }, [queryClient])
+
+  useEffect(() => () => {
+    const withdrawal = withdrawalRef.current
+    if (withdrawal === null) return
+    window.clearTimeout(withdrawal.timer)
+    removeConsent(withdrawal.consentId)
+  }, [removeConsent])
+
+  const revoke = useMutation({
+    mutationFn: (consentId: string) => consentApi.revokeConsent(consentId),
+    onSuccess: (_, consentId) => {
+      const heading = appsHeadingRef.current
+      heading?.focus()
+      // Without a heading the page has gone, and there is no card left to animate.
+      if (heading === null || prefersReducedMotion()) {
+        removeConsent(consentId)
+        return
+      }
+      setLeavingConsentId(consentId)
+      withdrawalRef.current = {
+        consentId,
+        timer: window.setTimeout(() => removeConsent(consentId), CARD_LEAVE_MS),
+      }
+    },
+  })
+
+  const sortedClients = clients?.toSorted(byActiveThenNewest)
+
   return (
-    <div className="max-w-3xl">
-      <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-gray-900">
-          Welcome back, {user?.displayName}
-        </h1>
-        <p className="mt-1 text-sm text-gray-500">{user?.email}</p>
-      </div>
-
-      <div className="mb-8 grid grid-cols-2 gap-4">
-        <StatCard
-          label="Registered clients"
-          value={clients?.length ?? 0}
-          loading={clientsLoading}
-        />
-        <StatCard
-          label="Username"
-          value={user?.username ?? '—'}
-          loading={false}
-        />
-      </div>
-
-      <div>
-        <h2 className="mb-3 text-sm font-medium text-gray-700">Quick actions</h2>
-        <div className="flex flex-wrap gap-3">
-          <Link
-            to="/clients/new"
-            className="inline-flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition-colors"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-            </svg>
-            New client
-          </Link>
-          <Link
-            to="/clients"
-            className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            Manage clients
-          </Link>
-          <Link
-            to="/connected-apps"
-            className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            Connected apps
-          </Link>
-          <Link
-            to="/profile"
-            className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            Edit profile
-          </Link>
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="title wrap-anywhere">Welcome back, {user?.displayName}</h1>
+          <p className="mt-1 text-muted">Every app that signs in through DM Auth, and every app you let in.</p>
         </div>
+        <Link to="/clients/new" className="btn-primary">New client</Link>
       </div>
+
+      <ConnectionBoard
+        displayName={user?.displayName}
+        username={user?.username}
+        clients={sortedClients}
+        hasClientsFailed={hasClientsFailed}
+        consents={consents?.toSorted(byNewestGrant)}
+        hasConsentsFailed={hasConsentsFailed}
+        appsHeadingRef={appsHeadingRef}
+        leavingConsentId={leavingConsentId}
+        isRevokeDisabled={revoke.isPending || leavingConsentId !== null}
+        revokeError={revoke.isError ? apiErrorMessage(revoke.error, 'Failed to revoke access.') : null}
+        onRevoke={revoke.mutate}
+      />
+
+      {sortedClients !== undefined && sortedClients.length > 0 ? (
+        <section aria-label="Client list">
+          <ClientTable clients={sortedClients} />
+        </section>
+      ) : null}
     </div>
   )
 }
