@@ -42,6 +42,51 @@ public class ChangeUserPasswordTests(IntegrationTestFactory factory)
 		response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 	}
 
+	/// <summary>
+	///		Verifies that after a password change the old password no longer logs in and the new
+	///		password does.
+	/// </summary>
+	/// <returns>
+	///		A task that completes when the test has run.
+	/// </returns>
+	[Fact]
+	public async Task ChangePassword_WithValidCredentials_OnlyNewPasswordLogsIn()
+	{
+		// Arrange
+		const string oldPassword = "Secure1!";
+		const string newPassword = "NewSecure2@";
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var email = $"changepwlogin-{suffix}@example.com";
+		var client = await factory.CreateAuthenticatedClientAsync(
+			email,
+			$"changepwlogin-{suffix}",
+			oldPassword,
+			cancellationToken: TestCancellationToken);
+		var loginClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+		{
+			AllowAutoRedirect = false
+		});
+
+		// Act
+		var changeResponse = await client.PostAsJsonAsync(
+			"/api/users/me/change-password",
+			new { currentPassword = oldPassword, newPassword },
+			TestCancellationToken);
+		var oldPasswordResponse = await loginClient.PostAsJsonAsync(
+			"/api/users/login",
+			new { email, password = oldPassword },
+			TestCancellationToken);
+		var newPasswordResponse = await loginClient.PostAsJsonAsync(
+			"/api/users/login",
+			new { email, password = newPassword },
+			TestCancellationToken);
+
+		// Assert
+		changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		oldPasswordResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+		newPasswordResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+	}
+
 	[Fact]
 	public async Task ChangePassword_WithWrongCurrentPassword_Returns401Unauthorized()
 	{

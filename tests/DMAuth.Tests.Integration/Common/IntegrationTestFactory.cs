@@ -158,6 +158,8 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 	/// <summary>
 	///		Registers a new user and logs in, returning an <see cref="HttpClient"/>
 	///		whose cookie container holds the active session.
+	///		Throws when either request is answered with a non-success status, so a test
+	///		never runs without the session it asked for.
 	/// </summary>
 	public async Task<HttpClient> CreateAuthenticatedClientAsync(
 		string email,
@@ -171,15 +173,17 @@ public class IntegrationTestFactory : WebApplicationFactory<Program>
 			AllowAutoRedirect = false
 		});
 
-		await client.PostAsJsonAsync(
+		var registerResponse = await client.PostAsJsonAsync(
 			"/api/users/register",
 			new { email, username, password, displayName },
 			cancellationToken);
+		registerResponse.EnsureSuccessStatusCode();
 
-		await client.PostAsJsonAsync(
+		var loginResponse = await client.PostAsJsonAsync(
 			"/api/users/login",
 			new { email, password },
 			cancellationToken);
+		loginResponse.EnsureSuccessStatusCode();
 
 		return client;
 	}
