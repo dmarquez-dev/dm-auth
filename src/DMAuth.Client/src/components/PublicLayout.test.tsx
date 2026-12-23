@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { PublicLayout } from './PublicLayout'
+import { SplitScreen } from './SplitScreen'
 import { renderWithProviders } from '../test/renderWithProviders'
 
 const setup = () =>
@@ -19,7 +20,14 @@ describe('PublicLayout', () => {
 
   it('renders the DM Auth brand header', () => {
     setup()
-    expect(screen.getByText('DM Auth')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'DM Auth' })).toBeInTheDocument()
+  })
+
+  it('reads "DM" then "Auth" in the circles and has no other "DM Auth" text', () => {
+    setup()
+    const art = screen.getByRole('img', { name: 'DM Auth' })
+    expect(within(art).getAllByText(/./).map(text => text.textContent)).toEqual(['DM', 'Auth'])
+    expect(screen.queryByText(/DM Auth/)).not.toBeInTheDocument()
   })
 
   it('renders child route content inside the main area', () => {
@@ -31,5 +39,12 @@ describe('PublicLayout', () => {
     vi.stubEnv('VITE_APP_VERSION', '')
     setup()
     expect(within(screen.getByRole('main')).getByText('Version 1.0.0-dev')).toBeInTheDocument()
+  })
+})
+
+describe('SplitScreen', () => {
+  it('shows the "DM Auth" wordmark by default', () => {
+    renderWithProviders(<SplitScreen art={<p>Art</p>}>Content</SplitScreen>)
+    expect(screen.getByText('DM Auth')).toBeInTheDocument()
   })
 })
