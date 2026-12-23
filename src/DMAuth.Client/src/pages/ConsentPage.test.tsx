@@ -42,13 +42,17 @@ const VALID_PARAMS =
 
 const ANTIFORGERY_TOKEN = { fieldName: '__RequestVerificationToken', token: 'tok-123' }
 
-const setup = (url: string, user: User | null | undefined = testUser) =>
+const setup = (
+  url: string,
+  user: User | null | undefined = testUser,
+  { keepDefaultQueryRetry = false }: { keepDefaultQueryRetry?: boolean } = {}
+) =>
   renderWithProviders(
     <Routes>
       <Route path="/consent" element={<ConsentPage />} />
       <Route path="/login" element={<p>Login page</p>} />
     </Routes>,
-    { initialEntries: [url], user }
+    { initialEntries: [url], user, keepDefaultQueryRetry }
   )
 
 // The art beside <main> shows the client's and the user's names as well.
@@ -236,6 +240,18 @@ describe('ConsentPage', () => {
     vi.mocked(consentApi.getAntiforgeryToken).mockRejectedValueOnce(new Error('Network failure'))
     setup(`/consent${VALID_PARAMS}`, testUser)
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('shows the alert after one failed antiforgery request and never retries it', async () => {
+    vi.useFakeTimers()
+    vi.mocked(consentApi.getAntiforgeryToken).mockRejectedValue(new Error('Network failure'))
+    setup(`/consent${VALID_PARAMS}`, testUser, { keepDefaultQueryRetry: true })
+    await passTime(SETTLE_MS)
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Could not prepare the consent request\./)
+
+    // Any retry still waiting would run here.
+    await act(() => vi.runAllTimersAsync())
+    expect(consentApi.getAntiforgeryToken).toHaveBeenCalledTimes(1)
   })
 
   it('disables the Allow access button when the antiforgery token cannot be fetched', async () => {
