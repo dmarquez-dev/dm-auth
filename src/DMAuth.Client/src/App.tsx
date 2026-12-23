@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
 import { PublicLayout } from './components/PublicLayout'
+import { Spinner } from './components/Spinner'
 import { ProtectedRoute } from './auth/ProtectedRoute'
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })))
@@ -16,7 +17,7 @@ const ConnectedAppsPage = lazy(() => import('./pages/ConnectedAppsPage').then(m 
 
 const PageFallback = (
   <div className="flex min-h-screen items-center justify-center">
-    <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+    <Spinner />
   </div>
 )
 

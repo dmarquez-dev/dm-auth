@@ -140,4 +140,13 @@ describe('RegisterPage', () => {
     await user.click(screen.getByRole('button', { name: /create account/i }))
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeVisible()
   })
+
+  it('shows the form error in an alert when the registration fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(authApi.register).mockRejectedValueOnce(new Error('Network Error'))
+    setup()
+    await fillValidForm(user)
+    await user.click(screen.getByRole('button', { name: /create account/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong\. Please try again\.$/)
+  })
 })

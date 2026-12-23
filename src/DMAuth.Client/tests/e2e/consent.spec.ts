@@ -54,7 +54,7 @@ test.describe('Consent page', () => {
     const { challenge } = pkce()
     await page.goto(consentURL(challenge))
 
-    await expect(page.getByText('E2E Consent Client')).toBeVisible()
+    await expect(page.locator('main').getByText('E2E Consent Client', { exact: true })).toBeVisible()
     await expect(page.getByText(oAuthClientId)).not.toBeVisible()
     await expect(page.getByText('OpenID')).toBeVisible()
     await expect(page.getByText('Profile')).toBeVisible()
@@ -66,17 +66,22 @@ test.describe('Consent page', () => {
     const { challenge } = pkce()
     await page.goto(consentURL(challenge))
 
-    await page.getByRole('button', { name: /deny/i }).click()
-
-    await expect(page).toHaveURL(/error=access_denied/)
+    // The app forwards the redirect address to /dashboard almost at once, so
+    // wait for its navigation event from before the click instead of polling.
+    await Promise.all([
+      page.waitForURL(/error=access_denied/, { timeout: 5_000, waitUntil: 'commit' }),
+      page.getByRole('button', { name: /deny/i }).click(),
+    ])
   })
 
   test('allow redirects to redirect_uri with an authorization code', async ({ page }) => {
     const { challenge } = pkce()
     await page.goto(consentURL(challenge))
 
-    await page.getByRole('button', { name: /allow access/i }).click()
-
-    await expect(page).toHaveURL(/[?&]code=/, { timeout: 10_000 })
+    // Same short-lived address as in the deny test
+    await Promise.all([
+      page.waitForURL(/[?&]code=/, { timeout: 10_000, waitUntil: 'commit' }),
+      page.getByRole('button', { name: /allow access/i }).click(),
+    ])
   })
 })

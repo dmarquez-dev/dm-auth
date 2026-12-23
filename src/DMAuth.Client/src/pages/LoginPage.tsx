@@ -59,17 +59,17 @@ export function LoginPage() {
 
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold text-gray-900">Sign in</h1>
+      <h1 className="title mb-6">Sign in</h1>
 
       {justRegistered && (
-        <p className="mb-4 rounded-md bg-green-50 px-3 py-2 text-sm text-green-700">
+        <p className="banner-success mb-4">
           Account created — sign in to continue.
         </p>
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
         <div>
-          <label htmlFor="email" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="email" className="field-label">
             Email
           </label>
           <input
@@ -77,15 +77,15 @@ export function LoginPage() {
             id="email"
             type="email"
             autoComplete="email"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.email && (
-            <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>
+            <p className="field-error">{errors.email.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="password" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="password" className="field-label">
             Password
           </label>
           <input
@@ -93,15 +93,15 @@ export function LoginPage() {
             id="password"
             type="password"
             autoComplete="current-password"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.password && (
-            <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>
+            <p className="field-error">{errors.password.message}</p>
           )}
         </div>
 
         {errors.root && (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="banner-danger">
             {errors.root.message}
           </p>
         )}
@@ -109,15 +109,15 @@ export function LoginPage() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="mt-1 w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 transition-colors"
+          className="btn-primary mt-1 w-full"
         >
           {isSubmitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
+      <p className="mt-6 text-center text-muted">
         Don't have an account?{' '}
-        <Link to="/register" className="font-medium text-indigo-600 hover:text-indigo-500">
+        <Link to="/register" className="link">
           Create one
         </Link>
       </p>

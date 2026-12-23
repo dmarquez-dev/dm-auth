@@ -185,6 +185,16 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeVisible()
   })
 
+  it('shows the form error in an alert when the sign-in fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(authApi.login).mockRejectedValueOnce(new Error('Network Error'))
+    setup()
+    await user.type(screen.getByLabelText(/email/i), 'a@test.com')
+    await user.type(screen.getByLabelText(/password/i), 'Secret1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Something went wrong\. Please try again\.$/)
+  })
+
   it('shows the "Account created" banner when ?registered=1 is in the URL', () => {
     setup('/login?registered=1')
     expect(screen.getByText(/account created/i)).toBeVisible()

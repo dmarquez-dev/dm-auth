@@ -39,7 +39,7 @@ export const test = base.extend<AuthFixtures>({
     await page.getByLabel(/password/i).fill(user.password)
     await page.getByRole('button', { name: /sign in/i }).click()
     await expect(page).toHaveURL('/dashboard')
-    // Wait for the sidebar to show the user's email — confirms /api/users/me resolved
+    // Wait for the header navigation to show the user's email — confirms /api/users/me resolved
     // and the React Query cache is populated before the test body navigates away.
     await expect(page.locator('nav').getByText(user.email)).toBeVisible()
 

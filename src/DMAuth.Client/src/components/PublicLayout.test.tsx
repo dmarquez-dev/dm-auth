@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { PublicLayout } from './PublicLayout'
+import { SplitScreen } from './SplitScreen'
 import { renderWithProviders } from '../test/renderWithProviders'
 
 const setup = () =>
@@ -19,17 +20,31 @@ describe('PublicLayout', () => {
 
   it('renders the DM Auth brand header', () => {
     setup()
-    expect(screen.getByText('DM Auth')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'DM Auth' })).toBeInTheDocument()
   })
 
-  it('renders child route content inside the card', () => {
+  it('reads "DM" then "Auth" in the circles and has no other "DM Auth" text', () => {
     setup()
-    expect(screen.getByText('Login content')).toBeInTheDocument()
+    const art = screen.getByRole('img', { name: 'DM Auth' })
+    expect(within(art).getAllByText(/./).map(text => text.textContent)).toEqual(['DM', 'Auth'])
+    expect(screen.queryByText(/DM Auth/)).not.toBeInTheDocument()
   })
 
-  it('shows the fallback app version below the card when no build version is set', () => {
+  it('renders child route content inside the main area', () => {
+    setup()
+    expect(within(screen.getByRole('main')).getByText('Login content')).toBeInTheDocument()
+  })
+
+  it('shows the fallback app version below the form when no build version is set', () => {
     vi.stubEnv('VITE_APP_VERSION', '')
     setup()
-    expect(screen.getByText('Version 1.0.0-dev')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByText('Version 1.0.0-dev')).toBeInTheDocument()
+  })
+})
+
+describe('SplitScreen', () => {
+  it('shows the "DM Auth" wordmark by default', () => {
+    renderWithProviders(<SplitScreen art={<p>Art</p>}>Content</SplitScreen>)
+    expect(screen.getByText('DM Auth')).toBeInTheDocument()
   })
 })

@@ -1,6 +1,97 @@
 @import "tailwindcss";
+@import "@fontsource-variable/red-hat-display";
+@import "@fontsource-variable/red-hat-text";
+
+/*
+ * The default Tailwind palette is removed, so only the colors named here produce CSS.
+ * wide: (1000px) is the one stacking breakpoint.
+ * Put animate-* classes on a wrapper element, never on the svg.
+ */
+@theme {
+  --color-*: initial;
+  --color-page: #171c42;
+  --color-panel: #20275a;
+  --color-art: #2c3571;
+  --color-line: #3d4788;
+  --color-control: #6670ae;
+  --color-ink: #eef0ff;
+  --color-muted: #b3bae6;
+  --color-primary: #9db0ff;
+  --color-on-primary: #12173a;
+  --color-accent: #ffb48f;
+  --color-on-accent: #3a1807;
+  --color-request: #8f9ad6;
+  --color-danger: #ffa8a0;
+  --color-danger-line: #8a4a63;
+  --color-active: #1f4a57;
+  --color-on-active: #a6f0dc;
+  --color-inactive: #3b3f63;
+  --color-on-inactive: #d3d6ec;
+
+  --font-sans: "Red Hat Text Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Red Hat Display Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --text-title: 2.125rem;
+  --text-title--line-height: 1.15;
+  --text-heading: 1.1875rem;
+  --text-heading--line-height: 1.15;
+  --text-name: 1.125rem;
+  --text-name--line-height: 1.25;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.5;
+
+  --radius-panel: 0.875rem;
+  --radius-field: 0.625rem;
+
+  --breakpoint-wide: 62.5rem;
+
+  --ease-patch: cubic-bezier(0.3, 0.8, 0.3, 1);
+
+  --animate-line-withdraw: line-withdraw 0.55s var(--ease-patch) forwards;
+  --animate-line-recede: line-withdraw 0.5s var(--ease-patch) forwards;
+  --animate-card-leave: card-leave 0.4s ease 0.35s forwards;
+  --animate-ring: ring 0.8s ease-out;
+  --animate-ring-late: ring 0.8s ease-out 0.7s backwards;
+
+  @keyframes line-draw {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
+  @keyframes line-withdraw {
+    from { clip-path: inset(0); }
+    to { clip-path: inset(0 100% 0 0); }
+  }
+  @keyframes card-leave {
+    to { opacity: 0; }
+  }
+  @keyframes ring {
+    from { box-shadow: 0 0 0 0 rgb(157 176 255 / 0.6); }
+    to { box-shadow: 0 0 0 26px rgb(157 176 255 / 0); }
+  }
+}
+
+/* inline, so that --line-delay is read on the line and not on the root element. */
+@theme inline {
+  --animate-line-draw: line-draw 0.65s var(--ease-patch) var(--line-delay, 0s) backwards;
+  --animate-line-connect: line-draw 0.8s var(--ease-patch) var(--line-delay, 0s) backwards;
+}
 
 @layer base {
+  html {
+    color-scheme: dark;
+    accent-color: var(--color-primary);
+  }
+
+  body {
+    background-color: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
   button {
     cursor: pointer;
   }
@@ -8,4 +99,97 @@
   button:disabled {
     cursor: not-allowed;
   }
+
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+/* Dashboard lines: .15s and .75s, then .16s steps. */
+@utility line-delay-client-1 { --line-delay: 0.15s; }
+@utility line-delay-client-2 { --line-delay: 0.31s; }
+@utility line-delay-client-3 { --line-delay: 0.47s; }
+@utility line-delay-client-4 { --line-delay: 0.63s; }
+@utility line-delay-app-1 { --line-delay: 0.75s; }
+@utility line-delay-app-2 { --line-delay: 0.91s; }
+@utility line-delay-app-3 { --line-delay: 1.07s; }
+@utility line-delay-app-4 { --line-delay: 1.23s; }
+/* Consent lines: .12s steps. */
+@utility line-delay-grant-1 { --line-delay: 0s; }
+@utility line-delay-grant-2 { --line-delay: 0.12s; }
+@utility line-delay-grant-3 { --line-delay: 0.24s; }
+@utility line-delay-grant-4 { --line-delay: 0.36s; }
+
+@utility panel {
+  @apply rounded-panel border border-line bg-panel p-6;
+}
+
+/* Page h1, section h2 and h3, and an app's or client's name. */
+@utility title {
+  @apply font-display text-title font-extrabold;
+}
+@utility heading {
+  @apply font-display text-heading font-extrabold;
+}
+@utility name {
+  @apply font-display text-name font-extrabold;
+}
+
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-5 font-semibold transition-colors disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn border-primary bg-primary text-on-primary enabled:hover:border-ink enabled:hover:bg-ink [a]:hover:border-ink [a]:hover:bg-ink;
+}
+@utility btn-quiet {
+  @apply btn border-control text-ink enabled:hover:bg-art [a]:hover:bg-art;
+}
+@utility btn-danger {
+  @apply btn border-danger-line text-danger enabled:hover:bg-art [a]:hover:bg-art;
+}
+
+@utility link {
+  @apply font-semibold text-primary hover:underline;
+}
+
+/* Text inputs. A readable width is the field's own cap; its container has none. */
+@utility field {
+  @apply min-h-11 w-full max-w-xl rounded-field border border-control bg-page px-3 text-ink placeholder:text-muted;
+}
+@utility field-label {
+  @apply mb-1 block font-semibold text-ink;
+}
+@utility field-error {
+  @apply mt-1 text-small text-danger;
+}
+
+@utility badge {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-small font-semibold;
+}
+@utility badge-active {
+  @apply badge bg-active text-on-active;
+}
+@utility badge-inactive {
+  @apply badge bg-inactive text-on-inactive;
+}
+
+@utility banner-danger {
+  @apply rounded-field border border-danger-line px-3 py-2 text-danger;
+}
+@utility banner-success {
+  @apply rounded-field bg-active px-3 py-2 text-on-active;
+}
+
+@utility skeleton {
+  @apply animate-pulse rounded-panel bg-panel;
 }

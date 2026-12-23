@@ -1,21 +1,32 @@
 import { Outlet } from 'react-router-dom'
 
 import { AppVersion } from './AppVersion'
+import { ConnectionLine } from './ConnectionLine'
+import { permissionPath } from './connectionPaths'
+import { SplitScreen } from './SplitScreen'
+
+const LINE_PATHS = [permissionPath(0, 3), permissionPath(1, 3), permissionPath(2, 3)]
+
+const CIRCLE = 'name flex size-16 shrink-0 items-center justify-center rounded-full wide:title wide:size-28'
+
+// One image, so that assistive technology reads the name once and not as two words.
+const ConnectionArt = (
+  <div role="img" aria-label="DM Auth" className="mx-auto flex w-full max-w-md items-center select-none">
+    <div className={`${CIRCLE} bg-accent text-on-accent`}>DM</div>
+    <div className="relative h-20 flex-1 wide:h-40">
+      {LINE_PATHS.map(path => <ConnectionLine key={path} path={path} tone="app" />)}
+    </div>
+    <div className={`${CIRCLE} bg-primary text-on-primary`}>Auth</div>
+  </div>
+)
 
 export function PublicLayout() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <span className="text-2xl font-semibold tracking-tight text-indigo-600">DM Auth</span>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
-          <Outlet />
-        </div>
-        <div className="mt-6 text-center">
-          <AppVersion />
-        </div>
+    <SplitScreen art={ConnectionArt} hasWordmark={false}>
+      <Outlet />
+      <div className="mt-8">
+        <AppVersion />
       </div>
-    </div>
+    </SplitScreen>
   )
 }

@@ -6,5 +6,5 @@ export function AppVersion() {
   const buildVersion: unknown = import.meta.env.VITE_APP_VERSION
   const version = typeof buildVersion === 'string' && buildVersion !== '' ? buildVersion : FALLBACK_VERSION
 
-  return <p className="text-xs text-gray-400">{`Version ${version}`}</p>
+  return <p className="text-small text-muted">{`Version ${version}`}</p>
 }

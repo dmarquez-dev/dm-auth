@@ -1,0 +1,288 @@
+{
+  "session": "20261222-2321-client-theme-layout",
+  "updatedAt": "2026-12-23T18:58:35Z",
+  "worktree": "C:/Users/dmarq/Development/Repos/dm-auth/.claude-worktrees/20261222-2321-client-theme-layout",
+  "branch": "feat/client-theme-layout",
+  "verification": [
+    {
+      "command": "npm --prefix src/DMAuth.Client run lint",
+      "runnable": true,
+      "probe": "8 problems (0 errors, 8 warnings)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run test",
+      "runnable": true,
+      "probe": "Test Files 19 passed (19); Tests 223 passed (223)"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run build",
+      "runnable": true,
+      "probe": "built in 257ms"
+    },
+    {
+      "command": "npm --prefix src/DMAuth.Client run e2e -- --list",
+      "runnable": true,
+      "probe": "Total: 18 tests in 5 files"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "status": "done",
+      "model": "opus",
+      "startRef": "01ec49360742a224d93d717ac6ea50dd68126ed1",
+      "revisionRounds": 0,
+      "commit": "099443b"
+    },
+    {
+      "id": "T2",
+      "status": "done",
+      "model": "opus",
+      "startRef": "099443b64d2762d5a9f510c33e4fff90596d5769",
+      "revisionRounds": 2,
+      "commit": "e5de495"
+    },
+    {
+      "id": "T3",
+      "status": "done",
+      "model": "opus",
+      "startRef": "a448eb312443040adbe6c53181f56a50d785040a",
+      "revisionRounds": 0,
+      "commit": "2b8bccd"
+    },
+    {
+      "id": "T4",
+      "status": "done",
+      "model": "opus",
+      "startRef": "a448eb312443040adbe6c53181f56a50d785040a",
+      "revisionRounds": 0,
+      "commit": "d662308"
+    },
+    {
+      "id": "T5",
+      "status": "done",
+      "model": "opus",
+      "startRef": "a448eb312443040adbe6c53181f56a50d785040a",
+      "revisionRounds": 2,
+      "commit": "81d0840",
+      "note": "No blocking finding is open. A third and a fourth revision ran on the user's choice at Gate 3 (card flicker, advisory R1; profile circle, E6). The schema caps revisionRounds at 2, so this task and metrics.reviewRounds each read two lower than the revisions that ran."
+    },
+    {
+      "id": "T6",
+      "status": "done",
+      "model": "opus",
+      "startRef": "a448eb312443040adbe6c53181f56a50d785040a",
+      "revisionRounds": 0,
+      "commit": "518c886"
+    },
+    {
+      "id": "T7",
+      "status": "done",
+      "model": "opus",
+      "startRef": "ec47c1b4029c95a0b46b5d41422178c7c82c37c0",
+      "revisionRounds": 1,
+      "commit": "033dea4"
+    }
+  ],
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "Which visual theme should the client take?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Patch, chosen over Vault in the final animated round, and over Keyring, Rosette, Ribbon, Seal and Circuit before that."
+    },
+    {
+      "id": "E2",
+      "question": "Should Allow on the consent screen wait for the connection animation before it sends the form?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "answer": "Allow holds for about 1 second so the animation finishes, then sends the form. Deny, and people who turn off motion, get no wait."
+    },
+    {
+      "id": "E3",
+      "taskId": "T7",
+      "question": "The sign-in page reports one Content-Security-Policy violation under the production policy: zod tests whether it may use eval, and the browser blocks the test. The base build does the same. Turn that test off in main.tsx, or accept it?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Set z.config({ jitless: true }) in src/main.tsx, adding that file to T7's owned files.",
+          "rationale": "It removes the violation, and production behaviour stays the same because the policy already blocks the fast path. A scratch build with it had 0 violations on nine screens.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/node_modules/zod/v4/core/util.js",
+              "src/DMAuth.Client/node_modules/zod/v4/core/schemas.js",
+              "infra/iis/dmauth-spa.web.config"
+            ]
+          }
+        },
+        {
+          "summary": "Amend the criterion to allow zod's caught test, and add a backlog row.",
+          "rationale": "The violation is harmless and was there before this session, but it stays as noise in any policy report.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/node_modules/zod/v4/core/util.js"
+            ]
+          }
+        }
+      ],
+      "answer": "Turn the test off: add z.config({ jitless: true }) to src/main.tsx, and add that file to T7's owned files."
+    },
+    {
+      "id": "E4",
+      "taskId": "T7",
+      "question": "The decorative circles beside the sign-in form have a width cap (max-w-md, PublicLayout.tsx:11) that the T7 criterion on width caps does not allow. Allow it, or remove it?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Amend the criterion to also exempt the decorative art rows in PublicLayout.tsx and ConsentArt.tsx.",
+          "rationale": "The art half still fills its side of the window; the cap only keeps the drawing from stretching. screens.md bars caps on page containers, which this is not.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "contracts/screens.md",
+              "src/DMAuth.Client/src/components/PublicLayout.tsx"
+            ]
+          }
+        },
+        {
+          "summary": "Remove max-w-md from PublicLayout.tsx, adding that file to T7's owned files.",
+          "rationale": "It meets the criterion as written, but the circles drift further apart as the window widens. Not tried.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ],
+      "answer": "Keep the cap: the T7 criterion also allows the decorative art rows on the sign-in and consent screens."
+    },
+    {
+      "id": "E5",
+      "question": "At Gate 3 the user asked for client rows that open the client on a press instead of a \"View\" link, and for a hover effect on rows and dashboard cards. Both change text frozen at Gate 2. Change them now, or carry them?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Change them in this session, with amendments to the contracts and the manifest.",
+          "rationale": "The table is one shared component, and the dashboard cards are already being revised at this gate.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/components/ClientTable.tsx",
+              "src/DMAuth.Client/src/components/ConnectionBoard.tsx"
+            ]
+          }
+        },
+        {
+          "summary": "Carry them to the backlog.",
+          "rationale": "The pages work as signed, and a later session can change them.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ],
+      "answer": "Change them now: a press on a row opens the client and the \"View\" link goes; rows highlight, take a shadow and grow slightly on hover; cards on both sides of the dashboard get a hover effect, and a client card opens its client. The dashboard fixes chosen at the same gate (failed refresh over an empty list, slow refresh, focus after a failed revoke) are written into screens.md too."
+    },
+    {
+      "id": "E6",
+      "question": "At check H5 the user asked for \"DM\" and \"Auth\" in the two circles of the sign-in page, and for the whole profile circle on the dashboard to open the profile, with a hover effect. Both change text frozen at Gate 2. Change them now, or carry them?",
+      "reason": "expensive-to-reverse",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Change both in this session, with amendments to the contracts and the manifest.",
+          "rationale": "Each is a small change to one component this session made.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/components/PublicLayout.tsx",
+              "src/DMAuth.Client/src/components/ConnectionBoard.tsx"
+            ]
+          }
+        },
+        {
+          "summary": "Carry them to the backlog.",
+          "rationale": "The pages work as signed, and a later session can change them.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ],
+      "answer": "Change both now. The name moves into the circles on sign in and create account, and the corner wordmark goes on those two pages; it stays on the consent page. The whole profile circle opens the profile, grows and casts a shadow on hover and focus, and keeps its \"Edit profile\" text."
+    }
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "escalation": "E3",
+      "artifact": "manifest.json",
+      "before": "T7 owns does not include src/DMAuth.Client/src/main.tsx.",
+      "after": "T7 owns includes src/DMAuth.Client/src/main.tsx.",
+      "inFlight": []
+    },
+    {
+      "id": "A2",
+      "escalation": "E4",
+      "artifact": "manifest.json",
+      "before": "T7 criterion 11: \"Outside dialogs, fields and the SplitScreen form column, no page or layout sets a max-w- class\"",
+      "after": "T7 criterion 11: \"Outside dialogs, fields, the SplitScreen form column and the decorative art rows in PublicLayout.tsx and ConsentArt.tsx, no page or layout sets a max-w- class\"",
+      "inFlight": []
+    },
+    {
+      "id": "A3",
+      "escalation": "E5",
+      "artifact": "contracts/components.ts",
+      "before": "ClientTable has a last column \"Open\" whose cell is a link \"View\" to /clients/{clientId}.",
+      "after": "ClientTable has no such column: the name is the link, a plain press on the row opens the client, and a row highlights and grows slightly on hover and focus.",
+      "inFlight": []
+    },
+    {
+      "id": "A4",
+      "escalation": "E5",
+      "artifact": "contracts/screens.md",
+      "before": "Only an app card thickens its line; a failed refresh, a fetch in flight at a revoke, and focus after a failed revoke are not described.",
+      "after": "Client and app cards lift and thicken their line, a client card opens its client, and those three cases are described.",
+      "inFlight": []
+    },
+    {
+      "id": "A5",
+      "escalation": "E5",
+      "artifact": "manifest.json",
+      "before": "T2 criterion 15 and T3 criterion 11 require the \"View\" link; T3 owns ClientsPage.test.tsx.",
+      "after": "Both follow the new table; T2 owns ClientsPage.test.tsx; T2 gains criteria 25 to 28, T5 36 to 42 and T7 21 to 22.",
+      "inFlight": []
+    },
+    {
+      "id": "A6",
+      "escalation": "E6",
+      "artifact": "contracts/components.ts",
+      "before": "SplitScreen always starts its art half with the \"DM Auth\" wordmark.",
+      "after": "SplitScreen takes hasWordmark, true by default, and shows no wordmark when it is false.",
+      "inFlight": []
+    },
+    {
+      "id": "A7",
+      "escalation": "E6",
+      "artifact": "contracts/screens.md",
+      "before": "The sign-in art is hidden from assistive technology and holds no names; only the \"Edit profile\" text of the profile circle is a link.",
+      "after": "The sign-in circles read \"DM\" and \"Auth\" and are one image named \"DM Auth\"; the whole profile circle follows its link and grows on hover and focus.",
+      "inFlight": []
+    },
+    {
+      "id": "A8",
+      "escalation": "E6",
+      "artifact": "manifest.json",
+      "before": "No criterion covers a name in the sign-in circles or a press on the profile circle.",
+      "after": "T2 gains criteria 29 and 30, and T5 gains 43 and 44.",
+      "inFlight": []
+    }
+  ],
+  "metrics": {
+    "userInteractions": 6,
+    "escalationsRaised": 6,
+    "reviewRounds": 5
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "20261222-2321-client-theme-layout",
+  "name": "client-theme-layout",
+  "scope": "standard",
+  "branchType": "feat",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "brief": "Make every DM Auth client page use the full width of the window and replace the grey and indigo styling with the Patch theme. The theme is defined once in index.css, with self-hosted Red Hat fonts. A top header replaces the sidebar. The dashboard joins the user's clients, their circle and their connected apps with lines that draw once, and revoking an app plays a withdrawal after the server confirms. The consent screen shows one line per requested permission; Allow holds for 1 second and then sends the same native form, while Deny and reduced motion get no hold. Sign in and create account share the consent screen's two halves. Five backlog rows close with it: client list error states, alert banners, input labels, one shared Spinner, and the tab title and README. No API, route or form validation change.",
+  "started": "2026-12-22T23:21:26Z",
+  "ended": "2026-12-23T19:05:14Z",
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "4926436a-6232-4e7a-a5d2-040cd7bb1c6f",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-22T23:21:26Z",
+      "ended": "2026-12-23T00:03:21Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "04d9cacd-5c16-43a5-9428-b2c36b79486c",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-23T00:06:02Z",
+      "ended": "2026-12-23T00:28:59Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "bd15353b-6502-40a6-9b96-914154cf79a9",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-23T00:31:03Z",
+      "ended": "2026-12-23T01:38:36Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "5450d892-aa2a-4a4b-a2b5-bec438a684a7",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-23T17:51:36Z",
+      "ended": "2026-12-23T19:05:14Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 6,
+    "escalationsRaised": 6,
+    "reviewRounds": 5
+  },
+  "pushed": true
+}
