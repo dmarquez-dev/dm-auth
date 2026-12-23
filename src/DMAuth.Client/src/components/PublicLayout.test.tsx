@@ -5,14 +5,15 @@ import { PublicLayout } from './PublicLayout'
 import { SplitScreen } from './SplitScreen'
 import { renderWithProviders } from '../test/renderWithProviders'
 
-const setup = () =>
+const setup = (url = '/login') =>
   renderWithProviders(
     <Routes>
       <Route element={<PublicLayout />}>
         <Route path="/login" element={<p>Login content</p>} />
+        <Route path="/register" element={<p>Register content</p>} />
       </Route>
     </Routes>,
-    { initialEntries: ['/login'] }
+    { initialEntries: [url] }
   )
 
 describe('PublicLayout', () => {
@@ -28,6 +29,17 @@ describe('PublicLayout', () => {
     const art = screen.getByRole('img', { name: 'DM Auth' })
     expect(within(art).getAllByText(/./).map(text => text.textContent)).toEqual(['DM', 'Auth'])
     expect(screen.queryByText(/DM Auth/)).not.toBeInTheDocument()
+  })
+
+  it.each(['/login', '/register'])('draws three request lines and no other line on %s', url => {
+    setup(url)
+    const art = screen.getByRole('img', { name: 'DM Auth' })
+    expect(within(art).getAllByTestId(/^line-/).map(line => line.dataset.testid)).toEqual([
+      'line-request',
+      'line-request',
+      'line-request',
+    ])
+    expect(within(art).getAllByText(/./).map(text => text.textContent)).toEqual(['DM', 'Auth'])
   })
 
   it('renders child route content inside the main area', () => {

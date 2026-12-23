@@ -1,0 +1,81 @@
+{
+  "id": "20261223-2212-sign-in-line-fill",
+  "name": "sign-in-line-fill",
+  "scope": "small",
+  "status": "WRAPPED",
+  "started": "2026-12-23T22:12:42Z",
+  "ended": "2026-12-23T22:49:21Z",
+  "integration": "pr",
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "The lines beside the sign-in form are solid at rest, so there is nothing to fill. How should they look before a successful sign-in?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Dotted on both the sign-in and create account pages, filling solid on a successful sign-in",
+          "rationale": "Matches the consent screen, where dotted request lines fill with the solid accent line, and the art does not change when moving between the two pages.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/components/ConsentArt.tsx:45-62",
+              "src/DMAuth.Client/src/components/ConnectionLine.tsx:17-18",
+              "src/DMAuth.Client/src/App.tsx:29-32"
+            ]
+          }
+        },
+        {
+          "summary": "Dotted on the sign-in page only; create account keeps its solid lines",
+          "rationale": "Leaves the create account page exactly as it is, but the shared art changes when moving between the two pages.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/App.tsx:29-32"
+            ]
+          }
+        },
+        {
+          "summary": "Solid at rest as today; a successful sign-in draws a second colour over the lines",
+          "rationale": "Changes nothing at rest, but the success signal is a colour change and not the dotted-to-solid fill the consent screen uses.",
+          "evidence": {
+            "kind": "judgment"
+          }
+        }
+      ],
+      "answer": "Dotted on both the sign-in and create account pages."
+    }
+  ],
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "dfb76a2a-377b-4585-887a-bceecc5a4b35",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-23T22:12:42Z",
+      "ended": "2026-12-23T22:49:21Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 2,
+    "escalationsRaised": 1,
+    "reviewRounds": 0
+  },
+  "branchType": "feat",
+  "criteria": [
+    "C1: At rest, /login and /register rendered inside PublicLayout each show exactly three dotted request lines (data-testid line-request) and no line-grant and no line-app; the art keeps its accessible name \"DM Auth\" and reads only \"DM\" and \"Auth\".",
+    "C2: After authApi.login resolves, three line-grant lines appear over the request lines, each with animate-line-connect and the staggered line-delay-grant-1, -2 and -3 classes in order, while the page is still on /login and the submit button is disabled and reads \"Signing in…\".",
+    "C3: Without reduced motion, the page leaves only when both have happened: 1000 ms have passed since authApi.login resolved, and the [auth, me] refetch has settled. The refetch starts when login resolves and not after the hold. At 999 ms nothing has navigated; the navigation happens once.",
+    "C4: C3 holds on both ways out: the router navigation (/dashboard or an app-relative returnUrl) and window.location.assign for an API /connect/authorize returnUrl. The choice of destination for every returnUrl case already in LoginPage.test.tsx is unchanged.",
+    "C5: With prefers-reduced-motion: reduce at the time login resolves, the page leaves as soon as the refetch has settled, with no 1000 ms hold.",
+    "C6: A failed sign-in, 401 or any other error, never shows a line-grant line, shows its existing message in the alert with no added delay, and leaves the form usable: a retry that succeeds fills the lines and leaves.",
+    "C7: When LoginPage unmounts during the hold, for example through the Create one link, nothing navigates afterwards, and /register shows three request lines and no line-grant line.",
+    "C8: On a pageshow event with persisted true, during the hold or after window.location.assign was called, the lines return to rest, a pending leave is dropped, and the submit button is enabled and reads \"Sign in\". A pageshow with persisted false changes nothing.",
+    "C9: Vitest tests under src/DMAuth.Client/src cover C1 to C8 and are collected by npm --prefix src/DMAuth.Client run test. The tests for C2, C3 and C5 to C8 are each shown to fail, by a red step at the base or by an injected defect.",
+    "C10: npm --prefix src/DMAuth.Client run test, run lint and run build each exit 0, and lint reports no error and no more warnings than the base measured in this session.",
+    "C11: The full Playwright suite (npm --prefix src/DMAuth.Client run e2e) passes against the local stack, with no file in the client folder saved during the run."
+  ],
+  "pushed": true
+}
