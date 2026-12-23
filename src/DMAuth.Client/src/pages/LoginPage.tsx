@@ -8,6 +8,7 @@ import { isAxiosError } from 'axios'
 
 import { authApi } from '../api/authApi'
 import { apiUrl, isApiAuthorizeUrl, isAppRelativePath } from '../api/client'
+import { useSignInConnection } from '../components/useSignInConnection'
 
 const schema = z.object({
   email: z.string().min(1, 'Email is required').email('Enter a valid email'),
@@ -26,6 +27,7 @@ const isRouterPath = (url: string) =>
 export function LoginPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { isConnected, connect } = useSignInConnection()
   const [searchParams] = useSearchParams()
   const returnUrl = searchParams.get('returnUrl') ?? DEFAULT_RETURN_URL
 
@@ -39,7 +41,8 @@ export function LoginPage() {
   const onSubmit = async (values: FormValues) => {
     try {
       await authApi.login(values)
-      await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
+      const refetched = queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
+      if (!(await connect(refetched))) return
       if (isApiAuthorizeUrl(returnUrl)) {
         // Resume an OAuth authorization on the API; the router cannot reach it.
         window.location.assign(isAppRelativePath(returnUrl) ? apiUrl(returnUrl) : returnUrl)
@@ -55,6 +58,8 @@ export function LoginPage() {
     }
   }
 
+  // After window.location.assign the submit is over, but the page is still leaving.
+  const isSigningIn = isSubmitting || isConnected
   const justRegistered = searchParams.get('registered') === '1'
 
   return (
@@ -108,10 +113,10 @@ export function LoginPage() {
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSigningIn}
           className="btn-primary mt-1 w-full"
         >
-          {isSubmitting ? 'Signing in…' : 'Sign in'}
+          {isSigningIn ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
 
