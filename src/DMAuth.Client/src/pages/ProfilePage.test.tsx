@@ -62,6 +62,11 @@ describe('ProfilePage — account info', () => {
     setup()
     expect(screen.getByDisplayValue(testUser.displayName)).toBeInTheDocument()
   })
+
+  it('labels the display-name input', () => {
+    setup()
+    expect(screen.getByLabelText('Display name')).toHaveValue(testUser.displayName)
+  })
 })
 
 describe('ProfilePage — update display name', () => {
@@ -90,6 +95,21 @@ describe('ProfilePage — update display name', () => {
     await user.click(screen.getByRole('button', { name: /^save$/i }))
 
     expect(await screen.findByText('Display name is required')).toBeVisible()
+  })
+
+  it('shows the API message in an alert when the update is rejected', async () => {
+    const user = userEvent.setup()
+    const error = Object.assign(new Error('Bad Request'), {
+      isAxiosError: true,
+      response: { status: 400, data: { message: 'Display name is not allowed.' } },
+    })
+    vi.mocked(userApi.updateProfile).mockRejectedValueOnce(error)
+    setup()
+
+    await user.type(screen.getByDisplayValue(testUser.displayName), ' B')
+    await user.click(screen.getByRole('button', { name: /^save$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Display name is not allowed.')
   })
 })
 
@@ -141,6 +161,7 @@ describe('ProfilePage — change password', () => {
     await user.click(screen.getByRole('button', { name: /change password/i }))
 
     expect(await screen.findByText('Failed to change password. Please try again.')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to change password. Please try again.')
   })
 
   it('shows a validation error when new passwords do not match', async () => {

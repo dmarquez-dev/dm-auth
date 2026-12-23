@@ -130,6 +130,15 @@ describe('ClientCreatePage — redirect URI field array', () => {
     expect(screen.getAllByPlaceholderText(/https:\/\/example.com\/callback/i)).toHaveLength(before + 1)
   })
 
+  it('labels each redirect URI input with its position, including an added one', async () => {
+    const user = userEvent.setup()
+    setup()
+    await user.type(screen.getByLabelText('Redirect URI 1'), 'https://example.com/one')
+    await user.click(screen.getByRole('button', { name: '+ Add redirect URI' }))
+    expect(screen.getByLabelText('Redirect URI 1')).toHaveValue('https://example.com/one')
+    expect(screen.getByLabelText('Redirect URI 2')).toHaveValue('')
+  })
+
   it('Remove button removes a URI field when there are multiple', async () => {
     const user = userEvent.setup()
     setup()
@@ -181,6 +190,7 @@ describe('ClientCreatePage — API interaction', () => {
     await fillValidForm(user)
     await user.click(screen.getByRole('button', { name: /register client/i }))
     expect(await screen.findByText('Internal server error')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Internal server error')
   })
 
   it('Cancel navigates to /clients', async () => {

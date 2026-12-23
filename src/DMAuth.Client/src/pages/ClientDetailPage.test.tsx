@@ -65,7 +65,7 @@ describe('ClientDetailPage — loading and error states', () => {
   it('shows a loading skeleton while the client is being fetched', () => {
     vi.mocked(clientApi.getClient).mockReturnValue(new Promise(() => {}) as never)
     setup()
-    expect(document.querySelector('.animate-pulse')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Loading client' })).toBeInTheDocument()
   })
 
   it('shows an error message when the fetch fails', async () => {
@@ -120,6 +120,14 @@ describe('ClientDetailPage — loaded state', () => {
     expect(await screen.findByDisplayValue('https://example.com/cb')).toBeInTheDocument()
   })
 
+  it('labels each redirect URI input with its position', async () => {
+    const redirectUris = ['https://example.com/one', 'https://example.com/two']
+    vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient({ redirectUris }) } as never)
+    setup()
+    expect(await screen.findByLabelText('Redirect URI 1')).toHaveValue('https://example.com/one')
+    expect(screen.getByLabelText('Redirect URI 2')).toHaveValue('https://example.com/two')
+  })
+
   it('pre-checks the scopes that are already allowed', async () => {
     vi.mocked(clientApi.getClient).mockResolvedValueOnce({ data: makeClient() } as never)
     setup()
@@ -160,6 +168,7 @@ describe('ClientDetailPage — update', () => {
     await user.type(nameInput, 'Updated App')
     await user.click(screen.getByRole('button', { name: /save changes/i }))
     expect(await screen.findByText('Invalid redirect URI.')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid redirect URI.')
   })
 })
 
