@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { ConsentPage } from './ConsentPage'
+import { setupFakeTimerUser, stubReducedMotion } from '../test/motion'
 import { renderWithProviders } from '../test/renderWithProviders'
 import { consentApi } from '../api/consentApi'
 import type { User } from '../types/auth'
@@ -50,6 +51,53 @@ const setup = (url: string, user: User | null | undefined = testUser) =>
     { initialEntries: [url], user }
   )
 
+// The art beside <main> shows the client's and the user's names as well.
+const inMain = () => within(screen.getByRole('main'))
+
+const HOLD_MS = 1000
+/** Enough fake time for the mocked queries to answer. */
+const SETTLE_MS = 50
+
+const consentUrl = (scopes: string[]): string =>
+  `/consent${VALID_PARAMS.replace('scope=openid%20profile', `scope=${encodeURIComponent(scopes.join(' '))}`)}`
+
+const passTime = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds))
+
+// jsdom does not implement form submission.
+const stubFormSubmit = () => vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+
+interface RecordedSubmit {
+  form: string | null
+  isCancelled: boolean
+}
+
+let stopRecording: (() => void) | undefined
+
+/** Records whether the page cancelled each submit event, then cancels it, as jsdom cannot send a form. */
+const recordSubmitEvents = (): RecordedSubmit[] => {
+  const recorded: RecordedSubmit[] = []
+  const handleSubmit = (event: SubmitEvent) => {
+    const form = event.target as HTMLFormElement
+    recorded.push({ form: form.getAttribute('aria-label'), isCancelled: event.defaultPrevented })
+    event.preventDefault()
+  }
+  window.addEventListener('submit', handleSubmit)
+  stopRecording = () => window.removeEventListener('submit', handleSubmit)
+  return recorded
+}
+
+const requestSubmit = (name: string) =>
+  act(() => screen.getByRole<HTMLFormElement>('form', { name }).requestSubmit())
+
+const showPage = ({ persisted }: { persisted: boolean }) =>
+  act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted })) })
+
+const expectWaiting = () => {
+  expect(screen.getByRole('status')).toHaveTextContent(/^My Application is waiting for your decision$/)
+  expect(screen.getByRole('button', { name: 'Allow access' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled()
+}
+
 describe('ConsentPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -57,6 +105,9 @@ describe('ConsentPage', () => {
     vi.mocked(consentApi.getConsentClient).mockResolvedValue({ data: { clientName: 'My Application' } } as never)
   })
   afterEach(() => {
+    stopRecording?.()
+    stopRecording = undefined
+    vi.restoreAllMocks()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
@@ -88,7 +139,7 @@ describe('ConsentPage', () => {
 
   it('labels the requester "An application" and never the client ID on first render', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
-    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(inMain().getByText('An application')).toBeInTheDocument()
     expect(screen.queryByText(/my-app/)).toBeNull()
   })
 
@@ -108,7 +159,7 @@ describe('ConsentPage', () => {
 
   it('shows the authenticated user display name', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
-    expect(screen.getByText('Alice')).toBeInTheDocument()
+    expect(inMain().getByText('Alice')).toBeInTheDocument()
   })
 
   it('fetches the antiforgery token exactly once for an authenticated user', async () => {
@@ -204,7 +255,7 @@ describe('ConsentPage', () => {
   it('shows the client name and no client ID text once the name is fetched', async () => {
     vi.mocked(consentApi.getConsentClient).mockResolvedValueOnce({ data: { clientName: 'Acme Portal' } } as never)
     setup(`/consent${VALID_PARAMS}`, testUser)
-    expect(await screen.findByText('Acme Portal')).toBeInTheDocument()
+    expect(await inMain().findByText('Acme Portal')).toBeInTheDocument()
     expect(screen.queryByText('Client ID: my-app')).toBeNull()
     expect(screen.queryByText('my-app')).toBeNull()
     expect(screen.queryByText(/my-app/)).toBeNull()
@@ -221,7 +272,7 @@ describe('ConsentPage', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
     expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
-    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(inMain().getByText('An application')).toBeInTheDocument()
     expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -232,7 +283,7 @@ describe('ConsentPage', () => {
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
     expect(consentApi.getConsentClient).toHaveBeenCalledWith('my-app')
-    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(inMain().getByText('An application')).toBeInTheDocument()
     expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -242,7 +293,7 @@ describe('ConsentPage', () => {
     vi.mocked(consentApi.getConsentClient).mockReturnValueOnce(new Promise(() => {}))
     setup(`/consent${VALID_PARAMS}`, testUser)
     await act(() => vi.runAllTimersAsync())
-    expect(screen.getByText('An application')).toBeInTheDocument()
+    expect(inMain().getByText('An application')).toBeInTheDocument()
     expect(screen.queryByText(/my-app/)).toBeNull()
     expect(screen.getByRole('button', { name: /allow access/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /deny/i })).toBeEnabled()
@@ -270,5 +321,215 @@ describe('ConsentPage', () => {
     await act(() => vi.runAllTimersAsync())
     expect(screen.getByText(/invalid authorization request/i)).toBeInTheDocument()
     expect(consentApi.getConsentClient).not.toHaveBeenCalled()
+  })
+
+  it('shows a loading status while the session loads', () => {
+    renderWithProviders(<ConsentPage />, { initialEntries: [`/consent${VALID_PARAMS}`] })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+    expect(screen.queryByRole('heading', { name: 'Authorize access' })).toBeNull()
+  })
+
+  it.each([
+    { scopes: ['openid'] },
+    { scopes: ['openid', 'profile', 'email', 'offline_access', 'reports.read'] },
+  ])('draws one request line per requested scope for $scopes.length scope(s)', ({ scopes }) => {
+    setup(consentUrl(scopes))
+    expect(screen.getAllByTestId('line-request')).toHaveLength(scopes.length)
+    expect(screen.queryAllByTestId('line-grant')).toHaveLength(0)
+  })
+
+  it('names the waiting client in the status once its name has loaded', async () => {
+    setup(`/consent${VALID_PARAMS}`)
+    expect(await screen.findByText('My Application is waiting for your decision')).toBe(screen.getByRole('status'))
+  })
+
+  it('never shows the client ID while an unnamed client is waiting, connecting and returning', async () => {
+    vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(new Error('Network failure'))
+    stubFormSubmit()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    expect(screen.getByRole('status')).toHaveTextContent(/^An application is waiting for your decision$/)
+    expect(document.body).not.toHaveTextContent('my-app')
+
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connecting an application$/)
+    expect(document.body).not.toHaveTextContent('my-app')
+
+    await passTime(HOLD_MS)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to an application$/)
+    expect(document.body).not.toHaveTextContent('my-app')
+  })
+
+  it('never shows the client ID after an unnamed client is denied', async () => {
+    vi.mocked(consentApi.getConsentClient).mockRejectedValueOnce(new Error('Network failure'))
+    recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to an application without access$/)
+    expect(document.body).not.toHaveTextContent('my-app')
+  })
+
+  it('disables both buttons, reports the connection and draws one grant line per scope when Allow is pressed', async () => {
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    expect(screen.getByRole('button', { name: 'Allow access' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connecting My Application$/)
+    expect(screen.getAllByTestId('line-grant')).toHaveLength(2)
+    expect(screen.getAllByTestId('line-request')).toHaveLength(2)
+  })
+
+  it('submits the approve form once, 1000ms after Allow is pressed', async () => {
+    const submit = stubFormSubmit()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    await passTime(HOLD_MS - 1)
+    expect(submit).not.toHaveBeenCalled()
+
+    await passTime(1)
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit.mock.contexts[0]).toBe(screen.getByRole('form', { name: 'Approve access' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to My Application$/)
+
+    await passTime(HOLD_MS * 5)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a second submit of the approve form during the hold and still submits it once', async () => {
+    const submit = stubFormSubmit()
+    const submitEvents = recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    await passTime(HOLD_MS / 2)
+    requestSubmit('Approve access')
+    expect(submitEvents).toEqual([
+      { form: 'Approve access', isCancelled: true },
+      { form: 'Approve access', isCancelled: true },
+    ])
+
+    await passTime(HOLD_MS / 2)
+    expect(submit).toHaveBeenCalledTimes(1)
+    await passTime(HOLD_MS * 5)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a submit of the deny form during the hold', async () => {
+    stubFormSubmit()
+    const submitEvents = recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    requestSubmit('Deny access')
+    expect(submitEvents.at(-1)).toEqual({ form: 'Deny access', isCancelled: true })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connecting My Application$/)
+  })
+
+  it('never submits the form when the page unmounts during the hold', async () => {
+    const submit = stubFormSubmit()
+    const user = setupFakeTimerUser()
+    const { unmount } = setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    unmount()
+    await passTime(HOLD_MS * 5)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('returns to waiting and drops the held submit when the page is restored during the hold', async () => {
+    const submit = stubFormSubmit()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    showPage({ persisted: true })
+    expectWaiting()
+
+    await passTime(HOLD_MS * 5)
+    expect(submit).not.toHaveBeenCalled()
+    expectWaiting()
+  })
+
+  it('returns to waiting when the page is restored after the approve form was sent', async () => {
+    stubFormSubmit()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    await passTime(HOLD_MS)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to My Application$/)
+    showPage({ persisted: true })
+    expectWaiting()
+  })
+
+  it('returns to waiting when the page is restored after Deny', async () => {
+    recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to My Application without access$/)
+    showPage({ persisted: true })
+    expectWaiting()
+  })
+
+  it('keeps holding when a pageshow event is not a restore', async () => {
+    const submit = stubFormSubmit()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    showPage({ persisted: false })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connecting My Application$/)
+    await passTime(HOLD_MS)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the approve submit to the browser with reduced motion', async () => {
+    stubReducedMotion(true)
+    const submit = stubFormSubmit()
+    const submitEvents = recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    expect(submitEvents).toEqual([{ form: 'Approve access', isCancelled: false }])
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to My Application$/)
+    await passTime(HOLD_MS * 5)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('reads the reduced motion preference when Allow is pressed', async () => {
+    const submit = stubFormSubmit()
+    const submitEvents = recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    stubReducedMotion(true)
+    await user.click(screen.getByRole('button', { name: 'Allow access' }))
+    expect(submitEvents).toEqual([{ form: 'Approve access', isCancelled: false }])
+    await passTime(HOLD_MS * 5)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('leaves the deny submit to the browser, disables both buttons and reports the denial', async () => {
+    const submitEvents = recordSubmitEvents()
+    const user = setupFakeTimerUser()
+    setup(`/consent${VALID_PARAMS}`)
+    await passTime(SETTLE_MS)
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+    expect(submitEvents).toEqual([{ form: 'Deny access', isCancelled: false }])
+    expect(screen.getByRole('button', { name: 'Allow access' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Returning to My Application without access$/)
   })
 })
