@@ -172,16 +172,25 @@ const AppCard = ({ consent, isRevokeDisabled, onRevoke, onFocusChange, ...cardPr
   )
 }
 
+// Growing from the centre never moves the circle's edge off a still pointer. z-1 keeps the lines on both
+// sides under the grown circle.
+const CIRCLE_CLASS = 'relative z-1 mx-auto flex size-62.5 animate-ring-late flex-col items-center justify-center '
+  + 'rounded-full bg-primary p-8 text-center text-on-primary transition-[scale] duration-200 '
+  + 'motion-safe:hover:scale-104 motion-safe:has-focus-visible:scale-104 '
+  + 'wide:col-start-3 wide:row-start-2 wide:self-center'
+
+// The link's ::after makes the whole circle pressable, and only the circle. It also casts the shadow,
+// because the circle's own box-shadow belongs to its ring animation.
+const CIRCLE_LINK_CLASS = 'mt-3 inline-flex min-h-11 items-center px-3 font-semibold underline '
+  + 'focus-visible:ring-8 focus-visible:ring-on-primary '
+  + 'after:absolute after:inset-0 after:rounded-full after:transition-shadow after:duration-200 '
+  + 'hover:after:shadow-xl/60 focus-visible:after:shadow-xl/60'
+
 const UserCircle = ({ displayName, username }: { displayName?: string; username?: string }) => (
-  <div className="mx-auto flex size-62.5 animate-ring-late flex-col items-center justify-center rounded-full bg-primary p-8 text-center text-on-primary wide:col-start-3 wide:row-start-2 wide:self-center">
+  <div className={CIRCLE_CLASS}>
     <p className="heading line-clamp-3 max-w-full wrap-anywhere">{displayName}</p>
     <p className="line-clamp-2 max-w-full wrap-anywhere">{username}</p>
-    <Link
-      to="/profile"
-      className="mt-3 inline-flex min-h-11 items-center px-3 font-semibold underline focus-visible:ring-8 focus-visible:ring-on-primary"
-    >
-      Edit profile
-    </Link>
+    <Link to="/profile" className={CIRCLE_LINK_CLASS}>Edit profile</Link>
   </div>
 )
 
