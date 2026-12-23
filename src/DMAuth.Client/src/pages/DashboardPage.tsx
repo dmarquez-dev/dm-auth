@@ -26,6 +26,7 @@ export function DashboardPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const appsHeadingRef = useRef<HTMLHeadingElement>(null)
+  const pressedRevokeRef = useRef<HTMLButtonElement>(null)
   const withdrawalRef = useRef<{ consentId: string; timer: number } | null>(null)
   const [leavingConsentId, setLeavingConsentId] = useState<string | null>(null)
 
@@ -59,6 +60,8 @@ export function DashboardPage() {
   const revoke = useMutation({
     mutationFn: (consentId: string) => consentApi.revokeConsent(consentId),
     onSuccess: (_, consentId) => {
+      // An answer from before this revoke would take the card away in the middle of its animation.
+      void queryClient.cancelQueries({ queryKey: ['consents'] })
       const heading = appsHeadingRef.current
       heading?.focus()
       // Without a heading the page has gone, and there is no card left to animate.
@@ -73,6 +76,18 @@ export function DashboardPage() {
       }
     },
   })
+
+  // A browser takes focus from a button that becomes disabled, and the button can take it back only
+  // once the render that enables it is done. Focus on anything but the body is where the user moved it.
+  const hasRevokeFailed = revoke.isError
+  useEffect(() => {
+    if (hasRevokeFailed && document.activeElement === document.body) pressedRevokeRef.current?.focus()
+  }, [hasRevokeFailed])
+
+  const handleRevoke = (consentId: string, button: HTMLButtonElement) => {
+    pressedRevokeRef.current = button
+    revoke.mutate(consentId)
+  }
 
   const sortedClients = clients?.toSorted(byActiveThenNewest)
 
@@ -97,7 +112,7 @@ export function DashboardPage() {
         leavingConsentId={leavingConsentId}
         isRevokeDisabled={revoke.isPending || leavingConsentId !== null}
         revokeError={revoke.isError ? apiErrorMessage(revoke.error, 'Failed to revoke access.') : null}
-        onRevoke={revoke.mutate}
+        onRevoke={handleRevoke}
       />
 
       {sortedClients !== undefined && sortedClients.length > 0 ? (

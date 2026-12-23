@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import type { ReactNode, Ref } from 'react'
+import type { MouseEvent, ReactNode, Ref } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { OAuthClient } from '../types/client'
@@ -17,7 +17,8 @@ const APP_DELAYS = ['line-delay-app-1', 'line-delay-app-2', 'line-delay-app-3', 
 // The space between cards is padding inside a row: a grid gap would move the cards off their lines.
 const CARD_LIST_CLASS = 'grid auto-rows-fr grid-cols-1'
 const CARD_ROW_CLASS = 'flex items-center py-2'
-const CARD_CLASS = 'panel flex w-full min-w-0 items-center justify-between gap-4 px-5 py-4'
+const CARD_CLASS = 'panel relative flex items-center justify-between gap-4 px-5 py-4 duration-200'
+const RAISED_CLASS = 'bg-art shadow-lg/40 motion-safe:-translate-y-0.5'
 
 // Not display: none, which would draw the lines again each time the window grows past the breakpoint.
 const LINES_CLASS = 'invisible absolute wide:visible wide:relative wide:row-start-2'
@@ -76,49 +77,84 @@ const ViewAllLink = ({ to, children }: { to: string; children: ReactNode }) => (
   <Link to={to} className="link mt-2 inline-flex min-h-11 items-center">{children}</Link>
 )
 
-const ClientCard = ({ client }: { client: OAuthClient }) => {
+interface CardProps {
+  labelledBy: string
+  isRaised: boolean
+  isLeaving?: boolean
+  onHoverChange: (isHovered: boolean) => void
+  onFocusChange: (isFocused: boolean) => void
+  children: ReactNode
+}
+
+// The outer element stays still and takes the pointer, or a pointer at the card's lower edge would lift
+// the card off itself, drop it back, and so on. Whatever a card holds counts as its hover area too, so
+// nothing in it may reach past the card at rest and then move away with it.
+const Card = ({ labelledBy, isRaised, isLeaving = false, onHoverChange, onFocusChange, children }: CardProps) => (
+  <div
+    onPointerEnter={() => onHoverChange(true)}
+    onPointerLeave={() => onHoverChange(false)}
+    onFocus={() => onFocusChange(true)}
+    onBlur={() => onFocusChange(false)}
+    className="w-full min-w-0"
+  >
+    <article
+      aria-labelledby={labelledBy}
+      className={`${CARD_CLASS} ${isLeaving ? 'animate-card-leave transition-[background-color,box-shadow]' : 'transition-[translate,background-color,box-shadow]'} ${isRaised && !isLeaving ? RAISED_CLASS : ''}`}
+    >
+      {children}
+    </article>
+  </div>
+)
+
+interface ClientCardProps extends Pick<CardProps, 'isRaised' | 'onHoverChange' | 'onFocusChange'> {
+  client: OAuthClient
+}
+
+// The link's ::after makes the whole card pressable, its 1px border included. On a lifted card it reaches
+// 2px further down, which keeps its lower edge, and so the hover area, where it was.
+const CARD_LINK_CLASS = 'after:absolute after:-inset-px hover:underline'
+const RAISED_CARD_LINK_CLASS = 'motion-safe:after:-bottom-0.75'
+
+const ClientCard = ({ client, ...cardProps }: ClientCardProps) => {
   const nameId = useId()
 
   return (
-    <article aria-labelledby={nameId} className={CARD_CLASS}>
+    <Card labelledBy={nameId} {...cardProps}>
       <div className="min-w-0">
-        <h3 id={nameId} className="name wrap-anywhere">{client.clientName}</h3>
+        <h3 id={nameId} className="name wrap-anywhere">
+          <Link
+            to={`/clients/${client.clientId}`}
+            className={`${CARD_LINK_CLASS} ${cardProps.isRaised ? RAISED_CARD_LINK_CLASS : ''}`}
+          >
+            {client.clientName}
+          </Link>
+        </h3>
         <p className="text-small text-muted">{client.clientType}</p>
       </div>
       <span className={`shrink-0 ${client.isActive ? 'badge-active' : 'badge-inactive'}`}>
         {client.isActive ? 'Active' : 'Inactive'}
       </span>
-    </article>
+    </Card>
   )
 }
 
-interface AppCardProps {
+interface AppCardProps extends Pick<CardProps, 'isRaised' | 'isLeaving' | 'onHoverChange' | 'onFocusChange'> {
   consent: UserConsent
-  isLeaving: boolean
   isRevokeDisabled: boolean
-  onRevoke: () => void
-  onHoverChange: (isHovered: boolean) => void
-  onFocusChange: (isFocused: boolean) => void
+  onRevoke: (button: HTMLButtonElement) => void
 }
 
-const AppCard = ({ consent, isLeaving, isRevokeDisabled, onRevoke, onHoverChange, onFocusChange }: AppCardProps) => {
+const AppCard = ({ consent, isRevokeDisabled, onRevoke, onFocusChange, ...cardProps }: AppCardProps) => {
   const nameId = useId()
 
-  const handleRevoke = () => {
+  const handleRevoke = (event: MouseEvent<HTMLButtonElement>) => {
     // Disabling the pressed button drops its focus without a blur event.
     onFocusChange(false)
-    onRevoke()
+    onRevoke(event.currentTarget)
   }
 
   return (
-    <article
-      aria-labelledby={nameId}
-      onPointerEnter={() => onHoverChange(true)}
-      onPointerLeave={() => onHoverChange(false)}
-      onFocus={() => onFocusChange(true)}
-      onBlur={() => onFocusChange(false)}
-      className={`${CARD_CLASS} ${isLeaving ? 'animate-card-leave' : ''}`}
-    >
+    <Card labelledBy={nameId} onFocusChange={onFocusChange} {...cardProps}>
       <div className="min-w-0">
         <h3 id={nameId} className="name wrap-anywhere">{consent.clientName}</h3>
         <p className="text-small text-muted">{`Granted ${new Date(consent.grantedAt).toLocaleDateString()}`}</p>
@@ -132,7 +168,7 @@ const AppCard = ({ consent, isLeaving, isRevokeDisabled, onRevoke, onHoverChange
       >
         Revoke
       </button>
-    </article>
+    </Card>
   )
 }
 
@@ -154,16 +190,18 @@ export interface ConnectionBoardProps {
   username?: string
   /** In the order to draw them; undefined until they have loaded. */
   clients?: OAuthClient[]
+  /** The last load failed. A list from an earlier one may still be there. */
   hasClientsFailed: boolean
   /** In the order to draw them; undefined until they have loaded. */
   consents?: UserConsent[]
+  /** The last load failed. A list from an earlier one may still be there. */
   hasConsentsFailed: boolean
   appsHeadingRef: Ref<HTMLHeadingElement>
   /** The app whose card and line are on their way out. */
   leavingConsentId: string | null
   isRevokeDisabled: boolean
   revokeError: string | null
-  onRevoke: (consentId: string) => void
+  onRevoke: (consentId: string, button: HTMLButtonElement) => void
 }
 
 export function ConnectionBoard({
@@ -179,8 +217,16 @@ export function ConnectionBoard({
   revokeError,
   onRevoke,
 }: ConnectionBoardProps) {
-  const [hoveredConsentId, setHoveredConsentId] = useState<string | null>(null)
-  const [focusedConsentId, setFocusedConsentId] = useState<string | null>(null)
+  // A client id or a consent id: one card at a time is hovered, and one has focus.
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+
+  const isRaised = (id: string) => id === hoveredId || id === focusedId
+  const raisedProps = (id: string) => ({
+    isRaised: isRaised(id),
+    onHoverChange: (isHovered: boolean) => setHoveredId(isHovered ? id : null),
+    onFocusChange: (isFocused: boolean) => setFocusedId(isFocused ? id : null),
+  })
 
   const drawnClients = clients?.slice(0, DRAWN_CARDS) ?? []
   const drawnConsents = consents?.slice(0, DRAWN_CARDS) ?? []
@@ -194,23 +240,23 @@ export function ConnectionBoard({
           <ViewAllLink to="/clients">{`View all ${clients.length} clients`}</ViewAllLink>
         ) : null}
       >
-        {clients === undefined ? (
-          hasClientsFailed
-            ? <LoadError>Could not load your clients.</LoadError>
-            : <LoadingCards label="Loading clients" />
-        ) : clients.length === 0 ? (
+        {drawnClients.length > 0 ? (
+          <ul className={CARD_LIST_CLASS}>
+            {drawnClients.map(client => (
+              <li key={client.clientId} className={CARD_ROW_CLASS}>
+                <ClientCard client={client} {...raisedProps(client.clientId)} />
+              </li>
+            ))}
+          </ul>
+        ) : hasClientsFailed ? (
+          <LoadError>Could not load your clients.</LoadError>
+        ) : clients === undefined ? (
+          <LoadingCards label="Loading clients" />
+        ) : (
           <EmptySide>
             <p>No clients yet.</p>
             <Link to="/clients/new" className="link inline-flex min-h-11 items-center">Register your first client</Link>
           </EmptySide>
-        ) : (
-          <ul className={CARD_LIST_CLASS}>
-            {drawnClients.map(client => (
-              <li key={client.clientId} className={CARD_ROW_CLASS}>
-                <ClientCard client={client} />
-              </li>
-            ))}
-          </ul>
         )}
       </BoardSide>
 
@@ -220,6 +266,7 @@ export function ConnectionBoard({
             key={client.clientId}
             path={cardToCirclePath(index, drawnClients.length)}
             tone={client.isActive ? 'client' : 'inactive'}
+            isThick={isRaised(client.clientId)}
             className={`animate-line-draw ${CLIENT_DELAYS[index]}`}
           />
         ))}
@@ -233,7 +280,7 @@ export function ConnectionBoard({
             key={consentId}
             path={circleToCardPath(index, drawnConsents.length)}
             tone="app"
-            isThick={consentId === hoveredConsentId || consentId === focusedConsentId}
+            isThick={isRaised(consentId)}
             className={consentId === leavingConsentId ? 'animate-line-withdraw' : `animate-line-draw ${APP_DELAYS[index]}`}
           />
         ))}
@@ -250,13 +297,7 @@ export function ConnectionBoard({
           <ViewAllLink to="/connected-apps">{`View all ${consents.length} connected apps`}</ViewAllLink>
         ) : null}
       >
-        {consents === undefined ? (
-          hasConsentsFailed
-            ? <LoadError>Could not load your connected apps.</LoadError>
-            : <LoadingCards label="Loading connected apps" />
-        ) : consents.length === 0 ? (
-          <EmptySide><p>You have not connected any apps.</p></EmptySide>
-        ) : (
+        {drawnConsents.length > 0 ? (
           <ul className={CARD_LIST_CLASS}>
             {drawnConsents.map(consent => (
               <li key={consent.consentId} className={CARD_ROW_CLASS}>
@@ -264,13 +305,18 @@ export function ConnectionBoard({
                   consent={consent}
                   isLeaving={consent.consentId === leavingConsentId}
                   isRevokeDisabled={isRevokeDisabled}
-                  onRevoke={() => onRevoke(consent.consentId)}
-                  onHoverChange={isHovered => setHoveredConsentId(isHovered ? consent.consentId : null)}
-                  onFocusChange={isFocused => setFocusedConsentId(isFocused ? consent.consentId : null)}
+                  onRevoke={button => onRevoke(consent.consentId, button)}
+                  {...raisedProps(consent.consentId)}
                 />
               </li>
             ))}
           </ul>
+        ) : hasConsentsFailed ? (
+          <LoadError>Could not load your connected apps.</LoadError>
+        ) : consents === undefined ? (
+          <LoadingCards label="Loading connected apps" />
+        ) : (
+          <EmptySide><p>You have not connected any apps.</p></EmptySide>
         )}
       </BoardSide>
     </div>

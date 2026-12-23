@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 import type { AxiosResponse } from 'axios'
 import { DashboardPage } from './DashboardPage'
@@ -114,6 +114,17 @@ const setupBesideProbe = () => {
   return { leaveDashboard: () => view.rerender(<StrictMode><AppsProbe />{null}</StrictMode>) }
 }
 
+/** Fetches one of the lists again, as a return to the dashboard does. */
+const RefreshButton = ({ list }: { list: 'clients' | 'consents' }) => {
+  const queryClient = useQueryClient()
+  return <button type="button" onClick={() => { void queryClient.invalidateQueries({ queryKey: [list] }) }}>Refresh</button>
+}
+
+const setupWithRefresh = (list: 'clients' | 'consents', user = userEvent.setup()) => {
+  renderWithProviders(<><RefreshButton list={list} /><DashboardPage /></>, { user: testUser })
+  return { refresh: () => user.click(screen.getByRole('button', { name: 'Refresh' })) }
+}
+
 describe('DashboardPage', () => {
   beforeEach(() => { vi.resetAllMocks() })
 
@@ -189,6 +200,41 @@ describe('DashboardPage', () => {
       expect(await screen.findByRole('article', { name: 'Client 1' })).toBeInTheDocument()
       expect(screen.queryByText('You have not connected any apps.')).not.toBeInTheDocument()
     })
+
+    it('reports a failed refresh of an empty client list instead of calling it empty', async () => {
+      mockLists([], [makeConsent(1)])
+      const { refresh } = setupWithRefresh('clients')
+      expect(await screen.findByText('No clients yet.')).toBeInTheDocument()
+      vi.mocked(clientApi.listClients).mockRejectedValue(new Error('down'))
+      await refresh()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your clients.')
+      expect(screen.queryByText('No clients yet.')).not.toBeInTheDocument()
+      expect(screen.getByRole('article', { name: 'App 1' })).toBeInTheDocument()
+    })
+
+    it('reports a failed refresh of an empty app list instead of calling it empty', async () => {
+      mockLists([makeClient(1)], [])
+      const { refresh } = setupWithRefresh('consents')
+      expect(await screen.findByText('You have not connected any apps.')).toBeInTheDocument()
+      vi.mocked(consentApi.listConsents).mockRejectedValue(new Error('down'))
+      await refresh()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your connected apps.')
+      expect(screen.queryByText('You have not connected any apps.')).not.toBeInTheDocument()
+      expect(screen.getByRole('article', { name: 'Client 1' })).toBeInTheDocument()
+    })
+
+    it('keeps the listed clients when their refresh fails', async () => {
+      mockLists([makeClient(1)], [])
+      const { refresh } = setupWithRefresh('clients', setupFakeTimerUser())
+      expect(await screen.findByRole('article', { name: 'Client 1' })).toBeInTheDocument()
+      vi.mocked(clientApi.listClients).mockRejectedValue(new Error('down'))
+      await refresh()
+      await advance(5000)
+      expect(clientApi.listClients).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('article', { name: 'Client 1' })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Client list' })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 
   describe('cards and lines', () => {
@@ -219,13 +265,24 @@ describe('DashboardPage', () => {
       expect(within(await screen.findByRole('article', { name: 'App 1' })).getByText(granted)).toBeInTheDocument()
     })
 
+    it("links each client card's name to that client", async () => {
+      mockLists([makeClient(1), makeClient(2, { isActive: false })], [])
+      setup()
+      await screen.findByRole('article', { name: 'Client 1' })
+      const links = within(clientsSide()).getAllByRole('article').map(card => within(card).getByRole('link'))
+      expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+        ['Client 1', '/clients/client-1'],
+        ['Client 2', '/clients/client-2'],
+      ])
+    })
+
     it('draws four of six clients, links to all of them and lists all six in the table', async () => {
       mockLists(days(6).map(day => makeClient(day)), [])
       setup()
       expect(await screen.findByRole('link', { name: 'View all 6 clients' })).toHaveAttribute('href', '/clients')
       expect(within(clientsSide()).getAllByRole('article')).toHaveLength(4)
       const table = screen.getByRole('region', { name: 'Client list' })
-      expect(within(table).getAllByRole('link', { name: 'View' })).toHaveLength(6)
+      expect(within(table).getAllByRole('link', { name: /^Client \d$/ })).toHaveLength(6)
       expect(within(table).getAllByRole('row')).toHaveLength(7)
       expect(within(table).queryByRole('columnheader', { name: 'Status' })).not.toBeInTheDocument()
     })
@@ -312,6 +369,31 @@ describe('DashboardPage', () => {
       expect(appCard('App 2')).toBeInTheDocument()
     })
 
+    it('keeps the leaving card for its 750ms when an earlier refresh answers meanwhile', async () => {
+      const user = setupFakeTimerUser()
+      const firstCall = mockPendingRevoke()
+      setup()
+      await user.click(await revokeButton('App 1'))
+      let answerRefresh: (response: AxiosResponse<UserConsent[]>) => void = () => {}
+      vi.mocked(consentApi.listConsents).mockReturnValueOnce(new Promise(resolve => { answerRefresh = resolve }))
+      await firstCall.succeed()
+      await advance(750)
+      expect(consentApi.listConsents).toHaveBeenCalledTimes(2)
+
+      const secondCall = mockPendingRevoke()
+      await user.click(await revokeButton('App 2'))
+      await secondCall.succeed()
+      await advance(300)
+      await act(async () => { answerRefresh(reply([])) })
+      await advance(449)
+      expect(appCard('App 2')).toBeInTheDocument()
+      expect(appCard('App 1')).not.toBeInTheDocument()
+      vi.mocked(consentApi.listConsents).mockResolvedValue(reply([]))
+      await advance(1)
+      expect(appCard('App 2')).not.toBeInTheDocument()
+      expect(consentApi.listConsents).toHaveBeenCalledTimes(3)
+    })
+
     it('moves focus to the heading of the apps once the revoke succeeds', async () => {
       const user = setupFakeTimerUser()
       const call = mockPendingRevoke()
@@ -349,6 +431,40 @@ describe('DashboardPage', () => {
       vi.mocked(consentApi.revokeConsent).mockImplementation(never)
       await user.click(await revokeButton('App 1'))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('returns focus to the pressed Revoke button when the revoke fails', async () => {
+      const user = setupFakeTimerUser()
+      const call = mockPendingRevoke()
+      setup()
+      const button = await revokeButton('App 1')
+      await user.click(button)
+      expect(button).toBeDisabled()
+      // A browser takes focus from a button that becomes disabled. jsdom leaves it there and ignores
+      // blur() on it, so focus reaches the body through a link.
+      const link = screen.getByRole('link', { name: 'Edit profile' })
+      act(() => {
+        link.focus()
+        link.blur()
+      })
+      expect(document.body).toHaveFocus()
+      await call.fail(new Error('Network Error'))
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(button).toBeEnabled()
+      expect(button).toHaveFocus()
+    })
+
+    it('leaves focus where the user moved it while the revoke was failing', async () => {
+      const user = setupFakeTimerUser()
+      const call = mockPendingRevoke()
+      setup()
+      await user.click(await revokeButton('App 1'))
+      await user.tab({ shift: true })
+      const link = screen.getByRole('link', { name: 'Edit profile' })
+      expect(link).toHaveFocus()
+      await call.fail(new Error('Network Error'))
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(link).toHaveFocus()
     })
 
     it('removes the card and fetches the list again at once with reduced motion', async () => {
