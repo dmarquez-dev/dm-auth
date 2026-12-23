@@ -279,15 +279,17 @@ public class AuthorizeTests(IntegrationTestFactory factory)
 			AllowAutoRedirect = false
 		});
 
-		await client.PostAsJsonAsync(
+		var registerResponse = await client.PostAsJsonAsync(
 			"/api/users/register",
 			new { email, username = userName, password, displayName = "Test User" },
 			TestCancellationToken);
+		registerResponse.EnsureSuccessStatusCode();
 
-		await client.PostAsJsonAsync(
+		var loginResponse = await client.PostAsJsonAsync(
 			"/api/users/login",
 			new { email, password },
 			TestCancellationToken);
+		loginResponse.EnsureSuccessStatusCode();
 
 		return client;
 	}

@@ -1,0 +1,33 @@
+{
+  "id": "20261223-2122-auth-test-false-passes",
+  "name": "auth-test-false-passes",
+  "scope": "small",
+  "branchType": "test",
+  "status": "WRAPPED",
+  "started": "2026-12-23T21:22:06Z",
+  "ended": "2026-12-23T21:42:32Z",
+  "integration": "pr",
+  "pushed": true,
+  "criteria": [
+    "C1: IntegrationTestFactory.CreateAuthenticatedClientAsync throws when its register call or its login call returns a non-success status. Shown by an injected defect: with the helper's login sent a wrong password, ChangePassword_WithWrongCurrentPassword_Returns401Unauthorized fails at the arrange step; the injection is reverted.",
+    "C2: RaceGateHost.CreateAuthenticatedClientAsync and the private CreateAuthenticatedClientAsync in AuthorizeTests make the same check on both responses. Shown by an injected defect in each: with its login sent a wrong password, a test that uses it fails at the arrange step; each injection is reverted.",
+    "C3: An integration test in LogoutUserTests signs in, logs out with the X-Requested-With header, and asserts that GET /api/users/me on the same client then returns 401. Shown by an injected defect: with the SignOutAsync call removed from UserController.LogoutAsync, that test fails; the injection is reverted.",
+    "C4: An integration test in ChangeUserPasswordTests changes the password and asserts that POST /api/users/login then returns 401 with the old password and 200 with the new one. Shown by an injected defect: with ChangeUserPasswordHandler no longer storing the new password while still returning success, that test fails; the injection is reverted.",
+    "C5: UpdateGrantedScopes_UpdatesGrantedAt in ConsentTests asserts GrantedAt against a time read after the consent is constructed. Shown by an injected defect: with the GrantedAt assignment removed from Consent.UpdateGrantedScopes, that test fails; the injection is reverted.",
+    "C6: git diff against 5be30af changes no file under src/, and the only files it changes under tests/ are the six on the Gate 1 card, plus any test file that had to be fixed because a stricter helper showed it was running without a session, each named in the task report.",
+    "C7: After dotnet build src/DM-Auth.sln, which reports 0 errors and no more warnings than the implementer's own build before the change, dotnet test src/DM-Auth.sln --no-build exits 0 in one run on the final tree."
+  ],
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "b7a42574-aca6-4ce2-8e44-c2d415b4cd93",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-23T21:22:06Z",
+      "ended": "2026-12-23T21:42:32Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 2, "escalationsRaised": 0, "reviewRounds": 0 }
+}

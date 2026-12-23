@@ -45,11 +45,21 @@ public class ConsentTests
 	[Fact]
 	public void UpdateGrantedScopes_UpdatesGrantedAt()
 	{
+		// Arrange
 		var consent = CreateConsent();
-		var grantedAtBefore = consent.GrantedAt;
 
+		// Wait for the clock to pass the construction time, so a GrantedAt the update leaves
+		// unchanged is always earlier than the time read below.
+		SpinWait.SpinUntil(
+			() =>
+				DateTimeOffset.UtcNow > consent.GrantedAt,
+			TimeSpan.FromSeconds(1)).Should().BeTrue();
+		var beforeUpdate = DateTimeOffset.UtcNow;
+
+		// Act
 		consent.UpdateGrantedScopes("openid profile email");
 
-		consent.GrantedAt.Should().BeOnOrAfter(grantedAtBefore);
+		// Assert
+		consent.GrantedAt.Should().BeOnOrAfter(beforeUpdate);
 	}
 }

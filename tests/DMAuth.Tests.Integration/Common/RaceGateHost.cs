@@ -55,7 +55,8 @@ public static class RaceGateHost
 
 	/// <summary>
 	///		Registers a new user on <paramref name="host"/> and logs in, returning a client whose
-	///		cookie container holds the session.
+	///		cookie container holds the session. Throws when either request is answered with a
+	///		non-success status.
 	/// </summary>
 	/// <param name="host">
 	///		The host to register and log in on.
@@ -82,15 +83,17 @@ public static class RaceGateHost
 			AllowAutoRedirect = false
 		});
 
-		await client.PostAsJsonAsync(
+		var registerResponse = await client.PostAsJsonAsync(
 			"/api/users/register",
 			new { email, username = userName, password, displayName = "Test User" },
 			cancellationToken);
+		registerResponse.EnsureSuccessStatusCode();
 
-		await client.PostAsJsonAsync(
+		var loginResponse = await client.PostAsJsonAsync(
 			"/api/users/login",
 			new { email, password },
 			cancellationToken);
+		loginResponse.EnsureSuccessStatusCode();
 
 		return client;
 	}

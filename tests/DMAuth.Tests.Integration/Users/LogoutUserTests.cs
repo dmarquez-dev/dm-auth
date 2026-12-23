@@ -52,6 +52,41 @@ public class LogoutUserTests(
 	}
 
 	/// <summary>
+	///		Verifies that a signed-in client posting logout with the X-Requested-With header loses
+	///		its session, so the same client can no longer read its profile.
+	/// </summary>
+	/// <returns>
+	///		A task that completes when the test has run.
+	/// </returns>
+	[Fact]
+	public async Task Logout_WhenAuthenticated_EndsClientSession()
+	{
+		// Arrange
+		var suffix = Guid.NewGuid().ToString("N")[..8];
+		var client = await CreateAuthenticatedClientAsync(
+			"logout-end",
+			suffix);
+		using var request = new HttpRequestMessage(
+			HttpMethod.Post,
+			"/api/users/logout");
+		request.Headers.Add(
+			RequestedWithHeaderName,
+			RequestedWithHeaderValue);
+
+		// Act
+		var logoutResponse = await client.SendAsync(
+			request,
+			TestCancellationToken);
+		var profileResponse = await client.GetAsync(
+			"/api/users/me",
+			TestCancellationToken);
+
+		// Assert
+		logoutResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+		profileResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+	}
+
+	/// <summary>
 	///		Verifies that a signed-in client posting logout without the X-Requested-With header is
 	///		answered 400 with the header message.
 	/// </summary>
