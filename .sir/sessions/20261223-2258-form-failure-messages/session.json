@@ -1,0 +1,106 @@
+{
+  "id": "20261223-2258-form-failure-messages",
+  "name": "form-failure-messages",
+  "scope": "small",
+  "status": "WRAPPED",
+  "started": "2026-12-23T22:58:01Z",
+  "ended": "2026-12-23T23:30:13Z",
+  "integration": "pr",
+  "escalations": [
+    {
+      "id": "E1",
+      "question": "How should the sign-up and change password forms tell someone their new password needs a digit and a special character?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "Check both rules in the form, under the password field, and still show the API's message if it refuses",
+          "rationale": "The person learns before anything is sent, the same way the 8-character rule already works. The two rules then live in the client as well as in PasswordPolicy.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/pages/RegisterPage.tsx:22",
+              "src/DMAuth.Client/src/pages/ProfilePage.tsx:21",
+              "src/DMAuth.Domain/Policies/PasswordPolicy.cs"
+            ]
+          }
+        },
+        {
+          "summary": "Only show the API's message after submitting",
+          "rationale": "The rules stay in one place, but the person finds out only after a round trip, and each try counts against the rate limit.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Domain/Policies/PasswordPolicy.cs"
+            ]
+          }
+        }
+      ],
+      "answer": "Check in the form: both rules are checked under the password field before anything is sent, and the API message still shows if it refuses."
+    },
+    {
+      "id": "E2",
+      "question": "Where should sign-up show that an email or username is already taken?",
+      "reason": "ambiguous",
+      "resolved": true,
+      "options": [
+        {
+          "summary": "In the alert above the Create account button, in the API's own words, for both",
+          "rationale": "The API's sentence already says which one is taken, and no API change is needed. The email case moves from under its field to the alert.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Application/Features/Users/Register/RegisterUserHandler.cs:37",
+              "src/DMAuth.Application/Features/Users/Register/RegisterUserHandler.cs:44",
+              ".sir/disciplines/react.md:60"
+            ]
+          }
+        },
+        {
+          "summary": "Under the field it is about, by recognising the API's username sentence",
+          "rationale": "The message sits closest to the mistake, but rewording that sentence in the API would silently put it under the wrong field again.",
+          "evidence": {
+            "kind": "repo",
+            "sources": [
+              "src/DMAuth.Client/src/pages/RegisterPage.tsx:53-54"
+            ]
+          }
+        }
+      ],
+      "answer": "In the alert above the Create account button, in the words the API sends, for both a taken email and a taken username."
+    }
+  ],
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "3276c0a6-7a73-4ec8-a6ae-506e59ca4b7c",
+      "phase": "small",
+      "sir": "1.0.62",
+      "started": "2026-12-23T22:58:01Z",
+      "ended": "2026-12-23T23:30:13Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": {
+    "userInteractions": 2,
+    "escalationsRaised": 2,
+    "reviewRounds": 0
+  },
+  "branchType": "fix",
+  "criteria": [
+    "C1: On the create account page, a 409 whose body is {message: \"An account with this username already exists.\"} shows exactly that sentence in the role=alert banner and no error under the email or username field; a 409 with the email sentence shows that sentence in the alert the same way. No code in RegisterPage compares or searches the message text.",
+    "C2: On the create account page, a 400 whose body has an errors object shows the first message of each of Email, Username, DisplayName and Password under its own field, all of them when several are present, and shows no alert when at least one known field was named.",
+    "C3: On the create account page, any other failure shows the API's message in the alert when the response carries one, including a 400 with only a message and a 400 whose errors name none of the four fields, and otherwise \"Something went wrong. Please try again.\".",
+    "C4: On the create account page and in the profile page's change password form, a new password of 8 or more characters with no digit, or with no special character, shows an error naming the missing rule under the new password field, and no request is sent. A password shorter than 8 characters still shows today's 8-character message.",
+    "C5: The two checks accept every BMP character that .NET's char.IsDigit (Unicode Nd) and char.IsPunctuation or char.IsSymbol (Unicode P* or S*) accept, as src/DMAuth.Domain/Policies/PasswordPolicy.cs does, so the form never refuses a password the API would take: a password whose only special character is a non-ASCII one such as § or € is sent. A space alone does not count as a special character. Both forms use one shared definition of the checks.",
+    "C6: In the change password form, a 401 still shows \"Incorrect password.\" under the current password field; any other failure shows the API's message in the alert when the response carries one, and otherwise \"Failed to change password. Please try again.\".",
+    "C7: RegisterPage, ProfilePage (all three forms) and ClientCreatePage read the API's message only through apiErrorMessage: git grep -nE 'data\\?*\\.message' -- src/DMAuth.Client/src prints only src/DMAuth.Client/src/api/errorMessage.ts. The fallback texts of the display name, delete account and client registration forms are unchanged, including \"Something went wrong.\" for a non-Axios error where that is what they show today.",
+    "C8: In the new-client dialog, when a copy has failed and another copy starts, the alert is gone while the new copy is pending; when that copy fails too, the alert appears again. An earlier copy that settles late still changes nothing.",
+    "C9: .sir/disciplines/react.md names apiErrorMessage with its fallback argument in the form-error rule and extractApiError nowhere; its 401 rule names AuthProvider's logout as the one exception, with the reason, and says the interceptor's exemption matches method and URL. No other rule in the file changes.",
+    "C10: Vitest tests under src/DMAuth.Client/src cover C1 to C6 and C8, and the ones for behaviour that is new are each shown to fail, by a red step at the base or by an injected defect. No existing assertion is dropped except where C1 changes what it asserts.",
+    "C11: npm --prefix src/DMAuth.Client run test, run lint and run build each exit 0; lint reports 0 errors and no more than the 8 warnings measured on this branch before the change.",
+    "C12: The full Playwright suite passes against a local stack running this checkout, with no file in the client folder saved during the run."
+  ],
+  "pushed": true
+}

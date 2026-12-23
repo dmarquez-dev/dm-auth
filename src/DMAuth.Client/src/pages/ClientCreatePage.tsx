@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { isAxiosError } from 'axios'
 import { clientApi } from '../api/clientApi'
+import { apiErrorMessage } from '../api/errorMessage'
 import type { RegisterClientResponse } from '../types/client'
 
 const AVAILABLE_SCOPES = ['openid', 'profile', 'email', 'offline_access']
@@ -52,6 +53,8 @@ function SecretModal({
 
   const copy = async (value: string, key: string) => {
     const attempt = ++latestCopyAttempt.current
+    // An alert still on screen would read as the result of this copy.
+    setCopyFailed(false)
     let succeeded = false
     try {
       // navigator.clipboard is undefined on an insecure origin; the TypeError counts as a failed copy.
@@ -203,10 +206,8 @@ export function ClientCreatePage() {
       setCreatedClient(response.data)
     },
     onError: error => {
-      const message = isAxiosError(error)
-        ? (error.response?.data?.message ?? 'Failed to register client.')
-        : 'Something went wrong.'
-      setError('root', { message })
+      const fallback = isAxiosError(error) ? 'Failed to register client.' : 'Something went wrong.'
+      setError('root', { message: apiErrorMessage(error, fallback) })
     },
   })
 

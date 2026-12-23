@@ -5,8 +5,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import { useAuth } from '../auth/useAuth'
 import { userApi } from '../api/userApi'
+import { apiErrorMessage } from '../api/errorMessage'
+import { newPasswordSchema } from '../auth/passwordRules'
+import { useAuth } from '../auth/useAuth'
 
 const profileSchema = z.object({
   displayName: z
@@ -18,7 +20,7 @@ const profileSchema = z.object({
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Current password is required'),
-    newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+    newPassword: newPasswordSchema('New password'),
     confirmPassword: z.string().min(1, 'Please confirm your new password'),
   })
   .refine(values => values.newPassword === values.confirmPassword, {
@@ -42,8 +44,6 @@ const buildDeleteAccountSchema = (accountEmail: string) =>
 type ProfileFormValues = z.infer<typeof profileSchema>
 type PasswordFormValues = z.infer<typeof passwordSchema>
 type DeleteAccountFormValues = z.infer<ReturnType<typeof buildDeleteAccountSchema>>
-
-const DELETE_ACCOUNT_FALLBACK_ERROR = 'Failed to delete your account.'
 
 function Field({
   label,
@@ -94,10 +94,7 @@ function DeleteAccountForm({
       window.location.href = '/login'
     },
     onError: (error) => {
-      const message = isAxiosError(error)
-        ? (error.response?.data?.message ?? DELETE_ACCOUNT_FALLBACK_ERROR)
-        : DELETE_ACCOUNT_FALLBACK_ERROR
-      setError('root', { message })
+      setError('root', { message: apiErrorMessage(error, 'Failed to delete your account.') })
     },
   })
 
@@ -228,10 +225,8 @@ export function ProfilePage() {
       profileForm.reset(profileForm.getValues())
     },
     onError: (error) => {
-      const message = isAxiosError(error)
-        ? (error.response?.data?.message ?? 'Failed to update profile.')
-        : 'Something went wrong.'
-      profileForm.setError('root', { message })
+      const fallback = isAxiosError(error) ? 'Failed to update profile.' : 'Something went wrong.'
+      profileForm.setError('root', { message: apiErrorMessage(error, fallback) })
     },
   })
 
@@ -249,7 +244,9 @@ export function ProfilePage() {
         passwordForm.setError('currentPassword', { message: 'Incorrect password.' })
         return
       }
-      passwordForm.setError('root', { message: 'Failed to change password. Please try again.' })
+      passwordForm.setError('root', {
+        message: apiErrorMessage(error, 'Failed to change password. Please try again.'),
+      })
     },
   })
 

@@ -40,9 +40,10 @@ Binds all React and SPA code in `src/DMAuth.Client/`.
 - Give each resource one module under `src/api/` exporting one named object of typed functions: `authApi`, `userApi`, `clientApi`.
 - Call through the shared `apiClient` instance (`src/api/client.ts`), configured with the base URL and credentials; never create another HTTP client.
 - Type every request and response payload; pass the response type to the client call (`apiClient.get<User>(...)`); no untyped values.
-- Keep 401 handling in the `apiClient` response interceptor only:
+- Keep 401 handling in the `apiClient` response interceptor only, with the one exception below:
   - on session expiry it redirects to the login page with a `returnUrl`;
-  - it does not redirect for the session-check endpoint or the change-password endpoint, where a 401 carries business meaning.
+  - it does not redirect for the session-check endpoint or the change-password endpoint, where a 401 carries business meaning; this exemption (`SESSIONLESS_ENDPOINTS`) matches both method and URL, so another method on the same URL still redirects;
+  - the one exception is `logout` in `AuthProvider`, which treats a 401 as already signed out and goes to plain `/login`, because someone who asked to leave needs no return address.
 
 ## TanStack Query integration
 
@@ -57,7 +58,7 @@ Binds all React and SPA code in `src/DMAuth.Client/`.
 - Define every validation rule in one zod schema per form; derive the form's values type with `z.infer<typeof schema>`.
 - Connect the schema with `useForm({ resolver: zodResolver(schema) })`.
 - Render each field error directly below its input.
-- Report an API error with `setError('root', { message: extractApiError(err) })` and render it in a `role="alert"` banner above the submit button.
+- Report an API error with `setError('root', { message: apiErrorMessage(error, fallback) })` and render it in a `role="alert"` banner above the submit button.
 - Disable the submit button while `formState.isSubmitting`.
 
 ## Async and waterfalls
