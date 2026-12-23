@@ -1,8 +1,10 @@
+import { Link, useNavigate } from 'react-router-dom'
+
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Link, useNavigate } from 'react-router-dom'
 import { isAxiosError } from 'axios'
+
 import { authApi } from '../api/authApi'
 
 const schema = z
@@ -66,11 +68,11 @@ export function RegisterPage() {
 
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold text-gray-900">Create account</h1>
+      <h1 className="title mb-6">Create account</h1>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
         <div>
-          <label htmlFor="email" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="email" className="field-label">
             Email
           </label>
           <input
@@ -78,15 +80,15 @@ export function RegisterPage() {
             id="email"
             type="email"
             autoComplete="email"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.email && (
-            <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>
+            <p className="field-error">{errors.email.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="username" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="username" className="field-label">
             Username
           </label>
           <input
@@ -94,15 +96,15 @@ export function RegisterPage() {
             id="username"
             type="text"
             autoComplete="username"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.username && (
-            <p className="mt-1 text-xs text-red-600">{errors.username.message}</p>
+            <p className="field-error">{errors.username.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="displayName" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="displayName" className="field-label">
             Display name
           </label>
           <input
@@ -110,15 +112,15 @@ export function RegisterPage() {
             id="displayName"
             type="text"
             autoComplete="name"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.displayName && (
-            <p className="mt-1 text-xs text-red-600">{errors.displayName.message}</p>
+            <p className="field-error">{errors.displayName.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="password" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="password" className="field-label">
             Password
           </label>
           <input
@@ -126,15 +128,15 @@ export function RegisterPage() {
             id="password"
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.password && (
-            <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>
+            <p className="field-error">{errors.password.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="confirmPassword" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="confirmPassword" className="field-label">
             Confirm password
           </label>
           <input
@@ -142,15 +144,15 @@ export function RegisterPage() {
             id="confirmPassword"
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="field"
           />
           {errors.confirmPassword && (
-            <p className="mt-1 text-xs text-red-600">{errors.confirmPassword.message}</p>
+            <p className="field-error">{errors.confirmPassword.message}</p>
           )}
         </div>
 
         {errors.root && (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="banner-danger">
             {errors.root.message}
           </p>
         )}
@@ -158,15 +160,15 @@ export function RegisterPage() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="mt-1 w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 transition-colors"
+          className="btn-primary mt-1 w-full"
         >
           {isSubmitting ? 'Creating account…' : 'Create account'}
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
+      <p className="mt-6 text-center text-muted">
         Already have an account?{' '}
-        <Link to="/login" className="font-medium text-indigo-600 hover:text-indigo-500">
+        <Link to="/login" className="link">
           Sign in
         </Link>
       </p>

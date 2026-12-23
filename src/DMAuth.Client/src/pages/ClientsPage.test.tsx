@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ClientsPage } from './ClientsPage'
 import { renderWithProviders } from '../test/renderWithProviders'
 import { clientApi } from '../api/clientApi'
@@ -50,19 +51,53 @@ const setup = () =>
   renderWithProviders(<ClientsPage />, { user: testUser })
 
 describe('ClientsPage', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => { vi.resetAllMocks() })
 
   it('shows loading skeletons while the client list is being fetched', () => {
     vi.mocked(clientApi.listClients).mockReturnValue(new Promise(() => {}) as never)
     setup()
-    // Three skeleton divs are rendered during loading
-    expect(document.querySelectorAll('.animate-pulse')).toHaveLength(3)
+    const loadingList = screen.getByRole('status', { name: 'Loading clients' })
+    expect(within(loadingList).getAllByTestId('client-placeholder')).toHaveLength(3)
   })
 
   it('shows an empty-state message when there are no clients', async () => {
     vi.mocked(clientApi.listClients).mockResolvedValueOnce({ data: [] } as never)
     setup()
     expect(await screen.findByText('No clients yet.')).toBeVisible()
+  })
+
+  it('shows the load-failure alert and no empty state when the client list cannot be fetched', async () => {
+    vi.mocked(clientApi.listClients).mockRejectedValueOnce(new Error('Network failure'))
+    setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Could not load your clients\.$/)
+    expect(screen.queryByText('No clients yet.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('fetches the client list again and moves focus to the heading when "Try again" is pressed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(clientApi.listClients)
+      .mockRejectedValueOnce(new Error('Network failure'))
+      .mockResolvedValueOnce({ data: [makeClient({ clientName: 'App One' })] } as never)
+    setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByRole('cell', { name: 'App One' })).toBeVisible()
+    expect(clientApi.listClients).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Clients' })).toHaveFocus()
+  })
+
+  it('shows whether each client is active', async () => {
+    const clients = [
+      makeClient({ clientId: 'c1', clientName: 'App One', isActive: true }),
+      makeClient({ clientId: 'c2', clientName: 'App Two', isActive: false }),
+    ]
+    vi.mocked(clientApi.listClients).mockResolvedValueOnce({ data: clients } as never)
+    setup()
+    expect(await screen.findByRole('cell', { name: 'Active' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Inactive' })).toBeVisible()
   })
 
   it('renders a row for each client', async () => {

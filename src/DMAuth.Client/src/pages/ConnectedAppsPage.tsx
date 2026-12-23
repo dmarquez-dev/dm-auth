@@ -1,18 +1,12 @@
 import { useId, useRef } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 
 import type { UserConsent } from '../types/consent'
 import { consentApi } from '../api/consentApi'
+import { apiErrorMessage } from '../api/errorMessage'
 
 const REVOKE_FALLBACK_MESSAGE = 'Failed to revoke access.'
-
-function revokeErrorMessage(error: Error): string {
-  return isAxiosError<{ message?: string }>(error)
-    ? (error.response?.data?.message ?? REVOKE_FALLBACK_MESSAGE)
-    : REVOKE_FALLBACK_MESSAGE
-}
 
 interface ConsentCardProps {
   consent: UserConsent
@@ -24,11 +18,11 @@ const ConsentCard = ({ consent, onRevoke, isRevoking }: ConsentCardProps) => {
   const headingId = useId()
 
   return (
-    <article aria-labelledby={headingId} className="rounded-xl border border-gray-200 bg-white p-6">
+    <article aria-labelledby={headingId} className="panel">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 id={headingId} className="text-base font-semibold text-gray-900">{consent.clientName}</h2>
-          <p className="mt-1 text-xs text-gray-500">
+        <div className="min-w-0">
+          <h2 id={headingId} className="name wrap-anywhere">{consent.clientName}</h2>
+          <p className="mt-1 text-small text-muted">
             {`Granted ${new Date(consent.grantedAt).toLocaleDateString()}`}
           </p>
         </div>
@@ -37,14 +31,14 @@ const ConsentCard = ({ consent, onRevoke, isRevoking }: ConsentCardProps) => {
           onClick={() => onRevoke(consent.consentId)}
           disabled={isRevoking}
           aria-label={`Revoke ${consent.clientName}`}
-          className="shrink-0 rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-60 transition-colors"
+          className="btn-danger shrink-0"
         >
           Revoke
         </button>
       </div>
       <ul className="mt-4 flex flex-wrap gap-2">
         {consent.grantedScopes.map(scope => (
-          <li key={scope} className="rounded-full bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-700">
+          <li key={scope} className="badge bg-art font-mono">
             {scope}
           </li>
         ))}
@@ -75,33 +69,33 @@ export function ConnectedAppsPage() {
   )
 
   return (
-    <div className="max-w-2xl">
-      <h1 ref={headingRef} tabIndex={-1} className="mb-6 text-2xl font-semibold text-gray-900 focus:outline-none">
+    <div>
+      <h1 ref={headingRef} tabIndex={-1} className="title mb-6 outline-none">
         Connected apps
       </h1>
 
       {revoke.isError ? (
-        <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-          {revokeErrorMessage(revoke.error)}
+        <p role="alert" className="banner-danger mb-4">
+          {apiErrorMessage(revoke.error, REVOKE_FALLBACK_MESSAGE)}
         </p>
       ) : null}
 
       {isLoading ? (
-        <div role="status" aria-label="Loading connected apps" className="flex flex-col gap-4">
+        <div role="status" aria-label="Loading connected apps" className="grid gap-4 wide:grid-cols-3">
           {[...Array(3)].map((_, index) => (
-            <div key={index} className="h-28 animate-pulse rounded-xl bg-gray-100" />
+            <div key={index} className="skeleton h-36" />
           ))}
         </div>
       ) : isError ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="banner-danger">
           Could not load your connected apps.
         </p>
       ) : sortedConsents.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-300 px-6 py-12 text-center">
-          <p className="text-sm text-gray-500">You have not connected any apps.</p>
+        <div className="rounded-panel border border-dashed border-control px-6 py-12 text-center">
+          <p className="text-muted">You have not connected any apps.</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="grid gap-4 wide:grid-cols-3">
           {sortedConsents.map(consent => (
             <ConsentCard
               key={consent.consentId}
