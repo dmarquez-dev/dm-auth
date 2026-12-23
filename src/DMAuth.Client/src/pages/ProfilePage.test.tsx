@@ -35,6 +35,23 @@ const testUser: User = {
 const setup = (user: User = testUser) =>
   renderWithProviders(<ProfilePage />, { user })
 
+const axiosErrorWith = (status: number, data: unknown) =>
+  Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status, data } })
+
+const submitPasswordChange = async (user: ReturnType<typeof userEvent.setup>, newPassword: string) => {
+  await user.type(screen.getByLabelText('Current password'), 'OldPass1!')
+  await user.type(screen.getByLabelText('New password'), newPassword)
+  await user.type(screen.getByLabelText('Confirm new password'), newPassword)
+  await user.click(screen.getByRole('button', { name: 'Change password' }))
+}
+
+// A field's error is rendered between its own input and the next one.
+const expectErrorBetween = (message: string, label: string, nextLabel: string) => {
+  const error = screen.getByText(message)
+  expect(screen.getByLabelText(label).compareDocumentPosition(error)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByLabelText(nextLabel).compareDocumentPosition(error)).toBe(Node.DOCUMENT_POSITION_PRECEDING)
+}
+
 describe('ProfilePage — account info', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
@@ -111,6 +128,20 @@ describe('ProfilePage — update display name', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Display name is not allowed.')
   })
+
+  it.each([
+    { failure: 'an API error without a message', error: axiosErrorWith(429, ''), shown: 'Failed to update profile.' },
+    { failure: 'a non-Axios error', error: new Error('Internal detail'), shown: 'Something went wrong.' },
+  ])('shows $shown in an alert for $failure', async ({ error, shown }) => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.updateProfile).mockRejectedValueOnce(error)
+    setup()
+
+    await user.type(screen.getByLabelText('Display name'), ' B')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(shown)
+  })
 })
 
 describe('ProfilePage — change password', () => {
@@ -162,6 +193,75 @@ describe('ProfilePage — change password', () => {
 
     expect(await screen.findByText('Failed to change password. Please try again.')).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to change password. Please try again.')
+  })
+
+  it('shows "Incorrect password." under the current password and no alert when a 401 carries a message', async () => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.changePassword).mockRejectedValueOnce(axiosErrorWith(401, { message: 'Unauthorized.' }))
+    setup()
+
+    await submitPasswordChange(user, 'NewPass1!')
+
+    expect(await screen.findByText('Incorrect password.')).toBeVisible()
+    expectErrorBetween('Incorrect password.', 'Current password', 'New password')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      failure: 'a 400 with a message',
+      status: 400,
+      data: { message: 'Password must contain at least one digit.' },
+      shown: 'Password must contain at least one digit.',
+    },
+    {
+      failure: 'a 500 with a message',
+      status: 500,
+      data: { message: 'An unexpected error occurred.' },
+      shown: 'An unexpected error occurred.',
+    },
+    {
+      failure: 'a 429 with an empty body',
+      status: 429,
+      data: '',
+      shown: 'Failed to change password. Please try again.',
+    },
+  ])('shows $shown in the alert for $failure', async ({ status, data, shown }) => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.changePassword).mockRejectedValueOnce(axiosErrorWith(status, data))
+    setup()
+
+    await submitPasswordChange(user, 'NewPass1!')
+
+    expect((await screen.findByRole('alert')).textContent).toBe(shown)
+  })
+
+  it.each([
+    { newPassword: 'NewPass!!', message: 'New password must contain at least one digit' },
+    { newPassword: 'NewPass11', message: 'New password must contain at least one special character' },
+    { newPassword: 'NewPass 11', message: 'New password must contain at least one special character' },
+    { newPassword: 'NewPassword', message: 'New password must contain at least one digit and one special character' },
+    { newPassword: 'NewPa1!', message: 'New password must be at least 8 characters' },
+  ])('shows $message under the new password and sends nothing for $newPassword', async ({ newPassword, message }) => {
+    const user = userEvent.setup()
+    setup()
+
+    await submitPasswordChange(user, newPassword)
+
+    expect(await screen.findByText(message)).toBeVisible()
+    expectErrorBetween(message, 'New password', 'Confirm new password')
+    expect(userApi.changePassword).not.toHaveBeenCalled()
+  })
+
+  it.each(['NewPass1§', 'NewPass1€'])('sends the new password "%s", whose only special character is not ASCII', async (newPassword) => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.changePassword).mockResolvedValueOnce({ data: undefined } as never)
+    setup()
+
+    await submitPasswordChange(user, newPassword)
+
+    expect(await screen.findByText('Password changed successfully.')).toBeVisible()
+    expect(userApi.changePassword).toHaveBeenCalledWith({ currentPassword: 'OldPass1!', newPassword })
   })
 
   it('shows a validation error when new passwords do not match', async () => {

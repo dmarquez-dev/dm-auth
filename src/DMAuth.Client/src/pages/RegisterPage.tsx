@@ -6,6 +6,8 @@ import { z } from 'zod'
 import { isAxiosError } from 'axios'
 
 import { authApi } from '../api/authApi'
+import { apiErrorMessage } from '../api/errorMessage'
+import { newPasswordSchema } from '../auth/passwordRules'
 
 const schema = z
   .object({
@@ -19,7 +21,7 @@ const schema = z
       .string()
       .min(1, 'Display name is required')
       .max(100, 'Display name must be 100 characters or fewer'),
-    password: z.string().min(8, 'Password must be at least 8 characters'),
+    password: newPasswordSchema('Password'),
     confirmPassword: z.string().min(1, 'Please confirm your password'),
   })
   .refine(values => values.password === values.confirmPassword, {
@@ -28,6 +30,28 @@ const schema = z
   })
 
 type FormValues = z.infer<typeof schema>
+
+// The names the API gives the form's fields in a validation error's `errors` object.
+const API_FIELDS = [
+  { apiName: 'Email', field: 'email' },
+  { apiName: 'Username', field: 'username' },
+  { apiName: 'DisplayName', field: 'displayName' },
+  { apiName: 'Password', field: 'password' },
+] as const
+
+interface ValidationErrorBody {
+  errors?: Partial<Record<string, string[]>>
+}
+
+// The first message the API sent for each field of the form it named in a 400.
+const apiFieldErrors = (error: unknown) => {
+  if (!isAxiosError<ValidationErrorBody | null>(error) || error.response?.status !== 400) return []
+  const errors = error.response.data?.errors
+  return API_FIELDS.flatMap(({ apiName, field }) => {
+    const message = errors?.[apiName]?.[0]
+    return message ? [{ field, message }] : []
+  })
+}
 
 export function RegisterPage() {
   const navigate = useNavigate()
@@ -49,20 +73,12 @@ export function RegisterPage() {
       })
       navigate('/login?registered=1', { replace: true })
     } catch (error) {
-      if (isAxiosError(error)) {
-        if (error.response?.status === 409) {
-          setError('email', { message: 'An account with this email already exists.' })
-          return
-        }
-        if (error.response?.status === 400) {
-          const detail = error.response.data?.errors
-          if (detail?.Username) {
-            setError('username', { message: detail.Username[0] })
-            return
-          }
-        }
+      const fieldErrors = apiFieldErrors(error)
+      if (fieldErrors.length > 0) {
+        fieldErrors.forEach(({ field, message }) => setError(field, { message }))
+        return
       }
-      setError('root', { message: 'Something went wrong. Please try again.' })
+      setError('root', { message: apiErrorMessage(error as Error, 'Something went wrong. Please try again.') })
     }
   }
 

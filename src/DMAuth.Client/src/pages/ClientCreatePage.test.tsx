@@ -400,6 +400,40 @@ describe('ClientCreatePage — SecretModal copy result', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('removes the alert while a new copy is pending and shows it again when that copy fails too', async () => {
+    const user = userEvent.setup()
+    let rejectSecondWrite: (reason: Error) => void = () => {}
+    vi.spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('Write permission denied'))
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => { rejectSecondWrite = reject }))
+    await openDialog(user, null)
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await act(async () => { rejectSecondWrite(new Error('Write permission denied')) })
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY_FAILED)
+  })
+
+  it('ignores the failure of an earlier copy that settles while a later one is pending', async () => {
+    const user = userEvent.setup()
+    let rejectFirstWrite: (reason: Error) => void = () => {}
+    vi.spyOn(navigator.clipboard, 'writeText')
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => { rejectFirstWrite = reject }))
+      .mockReturnValueOnce(new Promise<void>(() => {}))
+    await openDialog(user, 'super-secret-abc')
+
+    const [copyId, copySecret] = screen.getAllByRole('button', { name: 'Copy' })
+    await user.click(copyId)
+    await user.click(copySecret)
+    await act(async () => { rejectFirstWrite(new Error('Write permission denied')) })
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('removes an earlier "Copied!" when copying the other value fails', async () => {
     const user = userEvent.setup()
     vi.spyOn(navigator.clipboard, 'writeText')
