@@ -117,10 +117,10 @@ describe('ClientsPage', () => {
     expect(await screen.findByRole('link', { name: /new client/i })).toBeInTheDocument()
   })
 
-  it('renders a "View" link for each client', async () => {
+  it('links the name of each client to its own page', async () => {
     const clients = [makeClient()]
     vi.mocked(clientApi.listClients).mockResolvedValueOnce({ data: clients } as never)
     setup()
-    expect(await screen.findByRole('link', { name: /view/i })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'My App' })).toHaveAttribute('href', '/clients/c1')
   })
 })
