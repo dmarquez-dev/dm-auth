@@ -1,0 +1,88 @@
+{
+  "session": "20261223-2006-client-failure-feedback",
+  "createdAt": "2026-12-23T20:21:44Z",
+  "track": "standard",
+  "baseBranch": "main",
+  "contracts": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Redirect an expired profile save to sign-in, and report a failed sign-out",
+      "agent": "sir-frontend-engineer",
+      "domain": "frontend",
+      "owns": [
+        "src/DMAuth.Client/src/api/client.ts",
+        "src/DMAuth.Client/src/api/client.test.ts",
+        "src/DMAuth.Client/src/auth/AuthProvider.tsx",
+        "src/DMAuth.Client/src/components/AppLayout.tsx",
+        "src/DMAuth.Client/src/components/AppLayout.test.tsx"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "A 401 from PUT /api/users/me sends the browser to /login?returnUrl=<encoded current path and query>. A test in client.test.ts shows it for the method written 'put' and written 'PUT'. It is red at the task's startRef, where src/DMAuth.Client/src/api/client.ts:59 exempts the URL whatever the method.",
+        "A 401 from an exempt URL whose request config has no method redirects as well (only the exact method and URL pair is exempt). A test in client.test.ts shows it, red at startRef.",
+        "Preserved: a 401 from GET /api/users/me does not redirect, with the method in lower or upper case. The existing test 'does NOT redirect when the 401 is from /api/users/me (auth check)' gains the method its config lacks (client.test.ts:53). Shown able to fail by removing the GET /api/users/me exemption from client.ts.",
+        "Preserved: a 401 from POST /api/users/me/change-password does not redirect. The existing test 'does NOT redirect when the 401 is from /api/users/me/change-password (wrong password)' gains the method its config lacks (client.test.ts:61). Shown able to fail by removing that exemption from client.ts.",
+        "When POST /api/users/logout fails with anything but a 401, the layout shows an element with role alert reading 'Could not sign you out. Try again.' Tests in AppLayout.test.tsx cover an HTTP 500 and a network error with no response. Both are red at startRef, where nothing handles the rejection (AuthProvider.tsx:21, AppLayout.tsx:43).",
+        "After such a failure the query cache is not cleared and window.location is not changed. A test in AppLayout.test.tsx checks both. Shown able to fail by calling queryClient.clear() before the await of authApi.logout() in AuthProvider.tsx. The email still being on screen is not enough evidence: it stays on screen after a clear.",
+        "A failed sign-out causes no unhandled rejection: `npm --prefix src/DMAuth.Client run test -- src/components/AppLayout.test.tsx` exits 0 with no 'Unhandled Rejection' in its output. With the new failure tests in place and the source at startRef, the same command prints 'Unhandled Rejection'.",
+        "After a failed sign-out the Sign out button can be pressed again, and the alert is removed as soon as the new attempt starts. A test in AppLayout.test.tsx sees the alert gone while the second request is still pending.",
+        "A second attempt that succeeds clears the query cache and sets window.location.href to '/login'. A test in AppLayout.test.tsx shows it following a failed first attempt.",
+        "A sign-out answered 401 takes the success path: the query cache is cleared, window.location.href ends as exactly '/login' (no returnUrl), and no alert is shown. A test in AppLayout.test.tsx shows it, red at startRef. The 401 check lives in AuthProvider's logout: this is a decided exception to the react discipline's rule 'Keep 401 handling in the apiClient response interceptor only', because someone who asked to leave needs no return address.",
+        "`npm --prefix src/DMAuth.Client run test -- src/api/client.test.ts src/components/AppLayout.test.tsx` exits 0 on the finished task.",
+        "`node src/DMAuth.Client/node_modules/typescript/bin/tsc -p src/DMAuth.Client/tsconfig.app.json --noEmit` reports no error in a file this task owns.",
+        "`npm --prefix src/DMAuth.Client run lint` reports no error and no warning in a file this task owns."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Make the Client registered dialog keyboard-safe and its copy result truthful",
+      "agent": "sir-frontend-engineer",
+      "domain": "frontend",
+      "owns": [
+        "src/DMAuth.Client/src/pages/ClientCreatePage.tsx",
+        "src/DMAuth.Client/src/pages/ClientCreatePage.test.tsx"
+      ],
+      "dependsOn": ["T1"],
+      "acceptance": [
+        "'Copied!' appears only after navigator.clipboard.writeText has resolved. A test in ClientCreatePage.test.tsx holds the write pending, sees no 'Copied!', then resolves it and sees 'Copied!'. It is red at the task's startRef, where ClientCreatePage.tsx:34-35 does not wait.",
+        "When writeText rejects, an element with role alert inside the dialog reads 'Could not copy. Select the value and copy it by hand.', no button reads 'Copied!', and the full value is still on screen. A test in ClientCreatePage.test.tsx shows it, red at startRef.",
+        "When navigator.clipboard is undefined, pressing Copy gives the same alert and no 'Copied!'. A test in ClientCreatePage.test.tsx shows it, red at startRef. The test removes navigator.clipboard after userEvent.setup(), which installs its own stub, and restores it afterwards.",
+        "A copy that succeeds after a failed one removes the alert. A test in ClientCreatePage.test.tsx shows it.",
+        "A copy that fails while an earlier 'Copied!' is still showing removes that 'Copied!' at once. A test in ClientCreatePage.test.tsx copies one value successfully, then fails on the other. Shown able to fail by leaving the copied state untouched in the failure path.",
+        "The dialog is exposed with role dialog, aria-modal 'true', the accessible name 'Client registered', and its paragraph as accessible description. A test in ClientCreatePage.test.tsx shows it, red at startRef.",
+        "On open, focus is on the dialog container itself, not on a button, so pressing Enter straight away with a secret shown leaves the dialog open. A test in ClientCreatePage.test.tsx shows both the focus and the Enter result. Shown able to fail by focusing Done on open.",
+        "Tab moves through the dialog's buttons and from Done back to the first Copy button, and Shift+Tab from the first Copy button goes to Done. Tests in ClientCreatePage.test.tsx cover the dialog with a secret (two Copy buttons) and without one (one Copy button). Red at startRef.",
+        "Shift+Tab from the dialog container goes to Done, not to the page behind. A test in ClientCreatePage.test.tsx shows it. Shown able to fail by wrapping only from the first button.",
+        "Pressing on a value's text or on the overlay outside the panel leaves focus inside the dialog. A test in ClientCreatePage.test.tsx does both. Shown able to fail for the overlay by removing whatever keeps the press from moving focus.",
+        "Escape with no secret shown does what Done does: the client detail page opens. A test in ClientCreatePage.test.tsx shows it, red at startRef.",
+        "Escape with a secret shown does nothing: the dialog and the secret stay on screen. This already holds at startRef, which has no Escape handling. A new test in ClientCreatePage.test.tsx pins it, shown able to fail by letting Escape close the dialog whatever it shows.",
+        "Neither value is cut off, and one click selects a whole value. jsdom cannot observe this, so the evidence is the source: both <code> elements carry the Tailwind classes `select-all` and `wrap-anywhere`, and `grep -c truncate src/DMAuth.Client/src/pages/ClientCreatePage.tsx` prints 0 (2 at startRef, lines 53 and 67). No test asserts these classes (client-tests discipline: 'Do not assert styles or CSS classes').",
+        "Preserved: the tests already in ClientCreatePage.test.tsx at startRef are all still there and none has had an assertion removed or loosened (waiting for 'Copied!' with a findBy query is allowed). Evidence: the task's diff of that file.",
+        "`npm --prefix src/DMAuth.Client run test -- src/pages/ClientCreatePage.test.tsx` exits 0 on the finished task.",
+        "`node src/DMAuth.Client/node_modules/typescript/bin/tsc -p src/DMAuth.Client/tsconfig.app.json --noEmit` reports no error in a file this task owns.",
+        "`npm --prefix src/DMAuth.Client run lint` reports no error in a file this task owns, and no warning there other than the react-hooks/incompatible-library one that ClientCreatePage.tsx already has at startRef."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Show the consent setup failure on the first failed request, and run the client gates",
+      "agent": "sir-frontend-engineer",
+      "domain": "frontend",
+      "owns": [
+        "src/DMAuth.Client/src/pages/ConsentPage.tsx",
+        "src/DMAuth.Client/src/pages/ConsentPage.test.tsx",
+        "src/DMAuth.Client/src/test/renderWithProviders.tsx"
+      ],
+      "dependsOn": ["T1", "T2"],
+      "acceptance": [
+        "The consent page shows its alert after one failed antiforgery request, with no retry. A test in ConsentPage.test.tsx makes every antiforgery request fail, renders on a query client that keeps TanStack Query's default query retry, finds the alert, and sees getAntiforgeryToken called once. It is red at the task's startRef source (ConsentPage.tsx:47-51 sets no retry) once renderWithProviders has the new option.",
+        "renderWithProviders has an opt-in option that leaves the query retry at TanStack Query's default, described by a comment like its other options. No test builds its own provider tree for this (client-tests discipline: 'Render every component through renderWithProviders').",
+        "Preserved: without the new option, renderWithProviders still builds its query client with retry false for queries and mutations and gcTime 0 for queries (renderWithProviders.tsx:24-25 at startRef). Evidence: the task's diff of that file.",
+        "`npm --prefix src/DMAuth.Client run lint` on the finished task reports 0 errors and no more than 8 warnings, the count at base 5a667b7.",
+        "`npm --prefix src/DMAuth.Client run test` on the finished task exits 0 with no failed test and no unhandled error (at base 5a667b7: 24 files, 319 tests, all passing).",
+        "`npm --prefix src/DMAuth.Client run build`, which type-checks and then builds for production, exits 0 on the finished task."
+      ]
+    }
+  ]
+}

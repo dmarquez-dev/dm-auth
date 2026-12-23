@@ -1,0 +1,49 @@
+{
+  "id": "20261223-2006-client-failure-feedback",
+  "name": "client-failure-feedback",
+  "brief": "Make the DM Auth web client report failures at once and correctly. An expired session during a profile save redirects to sign-in, because the 401 interceptor exempts by method and URL. A failed sign-out shows an error and keeps the user signed in on the page; a 401 on sign-out counts as signed out. The Client registered dialog shows Copied! only after the clipboard write succeeds and asks for a manual copy when it fails, and it becomes a real dialog with a name, contained focus, and Escape only when it shows no secret. The consent page shows its antiforgery alert on the first failure. Client code and client tests only.",
+  "scope": "standard",
+  "branchType": "fix",
+  "integration": "pr",
+  "status": "WRAPPED",
+  "started": "2026-12-23T20:06:44Z",
+  "ended": "2026-12-23T21:15:46Z",
+  "pushed": true,
+  "parent": null,
+  "children": [],
+  "runs": [
+    {
+      "cc": "7b704db8-3cb6-4e81-ad07-2e9e1073748f",
+      "phase": "discuss",
+      "sir": "1.0.62",
+      "started": "2026-12-23T20:06:44Z",
+      "ended": "2026-12-23T20:08:28Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "7f41cf4c-2d2c-4d35-b289-41062b322c15",
+      "phase": "spec",
+      "sir": "1.0.62",
+      "started": "2026-12-23T20:09:46Z",
+      "ended": "2026-12-23T20:31:46Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "a1b06429-3a9f-4dd0-8ed4-f437984fad9c",
+      "phase": "implement",
+      "sir": "1.0.62",
+      "started": "2026-12-23T20:32:45Z",
+      "ended": "2026-12-23T20:57:58Z",
+      "outcome": "complete"
+    },
+    {
+      "cc": "6fcf1790-6037-4af1-969b-52593d3a51fe",
+      "phase": "review",
+      "sir": "1.0.62",
+      "started": "2026-12-23T20:59:23Z",
+      "ended": "2026-12-23T21:15:46Z",
+      "outcome": "complete"
+    }
+  ],
+  "metrics": { "userInteractions": 3, "escalationsRaised": 0, "reviewRounds": 0 }
+}

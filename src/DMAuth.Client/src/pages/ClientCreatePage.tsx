@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -28,19 +29,84 @@ function SecretModal({
   result: RegisterClientResponse
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState<string | null>(null)
+  const headingId = useId()
+  const descriptionId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const firstCopyRef = useRef<HTMLButtonElement>(null)
+  const doneRef = useRef<HTMLButtonElement>(null)
+  const latestCopyAttempt = useRef(0)
+  // An object rather than the bare key, so copying the same value again restarts the timer below.
+  const [copied, setCopied] = useState<{ key: string } | null>(null)
+  const [copyFailed, setCopyFailed] = useState(false)
 
-  const copy = (value: string, key: string) => {
-    navigator.clipboard.writeText(value)
-    setCopied(key)
-    setTimeout(() => setCopied(null), 2000)
+  // The dialog itself takes focus, not a button, so a stray Enter cannot press Done and lose the secret.
+  useEffect(() => {
+    dialogRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (copied === null) return
+    const timer = setTimeout(() => setCopied(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const copy = async (value: string, key: string) => {
+    const attempt = ++latestCopyAttempt.current
+    let succeeded = false
+    try {
+      // navigator.clipboard is undefined on an insecure origin; the TypeError counts as a failed copy.
+      await navigator.clipboard.writeText(value)
+      succeeded = true
+    } catch {
+      // Reported below through copyFailed.
+    }
+    // Only the most recent press decides what the dialog reports.
+    if (attempt !== latestCopyAttempt.current) return
+    setCopied(succeeded ? { key } : null)
+    setCopyFailed(!succeeded)
+  }
+
+  // Escape closes the dialog only when there is no secret to lose; Tab and Shift+Tab
+  // cycle between its buttons so keyboard focus stays inside it while it is open.
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && !result.clientSecret) {
+      event.preventDefault()
+      onClose()
+    } else if (event.key === 'Tab') {
+      const focused = document.activeElement
+      if (event.shiftKey && (focused === firstCopyRef.current || focused === dialogRef.current)) {
+        event.preventDefault()
+        doneRef.current?.focus()
+      } else if (!event.shiftKey && focused === doneRef.current) {
+        event.preventDefault()
+        firstCopyRef.current?.focus()
+      }
+    }
+  }
+
+  // A press on the overlay would otherwise move focus out of the dialog.
+  const handleOverlayMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) event.preventDefault()
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-page/80 px-4">
-      <div className="panel w-full max-w-md">
-        <h2 className="heading mb-1">Client registered</h2>
-        <p className="mb-5 text-muted">
+    <div
+      data-testid="dialog-overlay"
+      onMouseDown={handleOverlayMouseDown}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-page/80 px-4"
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={descriptionId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className="panel w-full max-w-md"
+      >
+        <h2 id={headingId} className="heading mb-1">Client registered</h2>
+        <p id={descriptionId} className="mb-5 text-muted">
           {result.clientSecret
             ? 'Save your client secret now — it will not be shown again.'
             : 'Your client has been registered.'}
@@ -50,12 +116,14 @@ function SecretModal({
           <div>
             <p className="mb-1 text-small font-semibold text-muted">Client ID</p>
             <div className="flex items-center gap-2 rounded-field border border-line bg-page px-3">
-              <code className="flex-1 truncate font-mono text-small">{result.oAuthClientId}</code>
+              <code className="flex-1 py-2 font-mono text-small wrap-anywhere select-all">{result.oAuthClientId}</code>
               <button
+                ref={firstCopyRef}
+                type="button"
                 onClick={() => copy(result.oAuthClientId, 'id')}
                 className="link min-h-11 shrink-0 px-1"
               >
-                {copied === 'id' ? 'Copied!' : 'Copy'}
+                {copied?.key === 'id' ? 'Copied!' : 'Copy'}
               </button>
             </div>
           </div>
@@ -64,19 +132,28 @@ function SecretModal({
             <div>
               <p className="mb-1 text-small font-semibold text-muted">Client secret</p>
               <div className="flex items-center gap-2 rounded-field border border-accent bg-page px-3">
-                <code className="flex-1 truncate font-mono text-small">{result.clientSecret}</code>
+                <code className="flex-1 py-2 font-mono text-small wrap-anywhere select-all">{result.clientSecret}</code>
                 <button
+                  type="button"
                   onClick={() => copy(result.clientSecret!, 'secret')}
                   className="link min-h-11 shrink-0 px-1"
                 >
-                  {copied === 'secret' ? 'Copied!' : 'Copy'}
+                  {copied?.key === 'secret' ? 'Copied!' : 'Copy'}
                 </button>
               </div>
             </div>
           )}
         </div>
 
+        {copyFailed ? (
+          <p role="alert" className="banner-danger mt-4">
+            Could not copy. Select the value and copy it by hand.
+          </p>
+        ) : null}
+
         <button
+          ref={doneRef}
+          type="button"
           onClick={onClose}
           className="btn-primary mt-6 w-full"
         >

@@ -48,6 +48,8 @@ export function ConsentPage() {
     queryKey: ['consent', 'antiforgery'],
     queryFn: () => consentApi.getAntiforgeryToken().then(response => response.data),
     enabled: isAuthenticated,
+    // Without a token neither button works, so a failure is shown at once instead of after retries.
+    retry: false,
   })
   const canDecide = antiforgery !== undefined && decision === 'waiting'
 

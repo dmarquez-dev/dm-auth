@@ -16,12 +16,18 @@ interface RenderWithProvidersOptions extends RenderOptions {
    * Pass null explicitly to simulate the unauthenticated state.
    */
   user?: User | null
+  /**
+   * If true, leaves the query retry at TanStack Query's default, as the app's
+   * own query client does, to test that a query opts out of it.
+   * Defaults to false: a failed query is not retried.
+   */
+  keepDefaultQueryRetry?: boolean
 }
 
-function buildQueryClient(user?: User | null): QueryClient {
+function buildQueryClient(user: User | null | undefined, keepDefaultQueryRetry: boolean): QueryClient {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
+      queries: keepDefaultQueryRetry ? { gcTime: 0 } : { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   })
@@ -35,9 +41,9 @@ function buildQueryClient(user?: User | null): QueryClient {
 
 export function renderWithProviders(
   ui: ReactNode,
-  { initialEntries = ['/'], user, ...options }: RenderWithProvidersOptions = {}
+  { initialEntries = ['/'], user, keepDefaultQueryRetry = false, ...options }: RenderWithProvidersOptions = {}
 ) {
-  const queryClient = buildQueryClient(user)
+  const queryClient = buildQueryClient(user, keepDefaultQueryRetry)
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (

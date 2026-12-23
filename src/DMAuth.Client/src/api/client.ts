@@ -51,13 +51,20 @@ export const apiClient = axios.create({
   },
 })
 
+// Requests where 401 carries business meaning (not "session expired"). The method counts:
+// a 401 from PUT /api/users/me is an expired session.
+const SESSIONLESS_ENDPOINTS = [
+  { method: 'get', url: '/api/users/me' },
+  { method: 'post', url: '/api/users/me/change-password' },
+]
+
 apiClient.interceptors.response.use(
   response => response,
   error => {
-    // Endpoints where 401 carries business meaning (not "session expired")
-    const isSessionlessEndpoint =
-      error.config?.url === '/api/users/me' ||
-      error.config?.url === '/api/users/me/change-password'
+    const requestMethod = error.config?.method?.toLowerCase()
+    const isSessionlessEndpoint = SESSIONLESS_ENDPOINTS.some(
+      ({ method, url }) => method === requestMethod && url === error.config?.url
+    )
     const alreadyOnLogin = window.location.pathname === '/login'
     if (error.response?.status === 401 && !isSessionlessEndpoint && !alreadyOnLogin) {
       const returnUrl = encodeURIComponent(window.location.pathname + window.location.search)
