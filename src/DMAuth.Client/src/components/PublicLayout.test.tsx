@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { PublicLayout } from './PublicLayout'
 import { renderWithProviders } from '../test/renderWithProviders'
@@ -22,14 +22,14 @@ describe('PublicLayout', () => {
     expect(screen.getByText('DM Auth')).toBeInTheDocument()
   })
 
-  it('renders child route content inside the card', () => {
+  it('renders child route content inside the main area', () => {
     setup()
-    expect(screen.getByText('Login content')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByText('Login content')).toBeInTheDocument()
   })
 
-  it('shows the fallback app version below the card when no build version is set', () => {
+  it('shows the fallback app version below the form when no build version is set', () => {
     vi.stubEnv('VITE_APP_VERSION', '')
     setup()
-    expect(screen.getByText('Version 1.0.0-dev')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByText('Version 1.0.0-dev')).toBeInTheDocument()
   })
 })

@@ -55,7 +55,7 @@ describe('ProtectedRoute', () => {
         <Route path="/" element={<ProtectedRoute><p>Secret content</p></ProtectedRoute>} />
       </Routes>
     )
-    expect(document.querySelector('.animate-spin')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…')
     expect(screen.queryByText('Secret content')).not.toBeInTheDocument()
   })
 })

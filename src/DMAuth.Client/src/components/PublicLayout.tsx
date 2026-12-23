@@ -1,21 +1,29 @@
 import { Outlet } from 'react-router-dom'
 
 import { AppVersion } from './AppVersion'
+import { ConnectionLine } from './ConnectionLine'
+import { permissionPath } from './connectionPaths'
+import { SplitScreen } from './SplitScreen'
+
+const LINE_PATHS = [permissionPath(0, 3), permissionPath(1, 3), permissionPath(2, 3)]
+
+const ConnectionArt = (
+  <div aria-hidden="true" className="mx-auto flex w-full max-w-md items-center">
+    <div className="size-16 shrink-0 rounded-full bg-accent wide:size-28" />
+    <div className="relative h-20 flex-1 wide:h-40">
+      {LINE_PATHS.map(path => <ConnectionLine key={path} path={path} tone="app" />)}
+    </div>
+    <div className="size-16 shrink-0 rounded-full bg-primary wide:size-28" />
+  </div>
+)
 
 export function PublicLayout() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <span className="text-2xl font-semibold tracking-tight text-indigo-600">DM Auth</span>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
-          <Outlet />
-        </div>
-        <div className="mt-6 text-center">
-          <AppVersion />
-        </div>
+    <SplitScreen art={ConnectionArt}>
+      <Outlet />
+      <div className="mt-8">
+        <AppVersion />
       </div>
-    </div>
+    </SplitScreen>
   )
 }

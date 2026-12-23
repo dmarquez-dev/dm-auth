@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { Outlet } from 'react-router-dom'
@@ -35,13 +35,15 @@ const setup = () =>
     { initialEntries: ['/dashboard'], user: testUser }
   )
 
+const getMainNav = () => within(screen.getByRole('navigation', { name: 'Main' }))
+
 describe('AppLayout', () => {
   beforeEach(() => { vi.clearAllMocks() })
   afterEach(() => { vi.unstubAllEnvs() })
 
   it('renders the DM Auth brand name', () => {
     setup()
-    expect(screen.getByText('DM Auth')).toBeInTheDocument()
+    expect(getMainNav().getByText('DM Auth')).toBeInTheDocument()
   })
 
   it('renders nav links for Dashboard, Clients, and Profile', () => {
@@ -56,22 +58,37 @@ describe('AppLayout', () => {
     expect(screen.getByRole('link', { name: 'Connected apps' })).toHaveAttribute('href', '/connected-apps')
   })
 
-  it('shows the fallback app version in the sidebar when no build version is set', () => {
-    vi.stubEnv('VITE_APP_VERSION', '')
+  it.each([
+    { name: 'Dashboard', href: '/dashboard' },
+    { name: 'Clients', href: '/clients' },
+    { name: 'Connected apps', href: '/connected-apps' },
+    { name: 'Profile', href: '/profile' },
+  ])('links $name to $href inside the main navigation', ({ name, href }) => {
     setup()
-    expect(screen.getByText('Version 1.0.0-dev')).toBeInTheDocument()
+    expect(getMainNav().getByRole('link', { name })).toHaveAttribute('href', href)
   })
 
-  it('shows the authenticated user email in the sidebar', () => {
+  it('marks only the link of the current page as current', () => {
     setup()
-    expect(screen.getByText(testUser.email)).toBeInTheDocument()
+    expect(getMainNav().getByRole('link', { current: 'page' })).toHaveTextContent('Dashboard')
+  })
+
+  it('shows the fallback app version in the footer when no build version is set', () => {
+    vi.stubEnv('VITE_APP_VERSION', '')
+    setup()
+    expect(within(screen.getByRole('contentinfo')).getByText('Version 1.0.0-dev')).toBeInTheDocument()
+  })
+
+  it('shows the authenticated user email once in the main navigation', () => {
+    setup()
+    expect(getMainNav().getAllByText(testUser.email)).toHaveLength(1)
   })
 
   it('calls authApi.logout when the Sign out button is clicked', async () => {
     const user = userEvent.setup()
     vi.mocked(authApi.logout).mockResolvedValueOnce({ data: undefined } as never)
     setup()
-    await user.click(screen.getByRole('button', { name: /sign out/i }))
+    await user.click(getMainNav().getByRole('button', { name: /sign out/i }))
     expect(authApi.logout).toHaveBeenCalledOnce()
   })
 })
