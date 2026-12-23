@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { ClientCreatePage } from './ClientCreatePage'
@@ -282,7 +282,7 @@ describe('ClientCreatePage — SecretModal interactions', () => {
     await user.click(screen.getByRole('button', { name: /^copy$/i }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('oauth-c1')
-    expect(screen.getByRole('button', { name: /copied!/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /copied!/i })).toBeInTheDocument()
   })
 
   it('clicking Copy on the client secret calls clipboard.writeText and shows "Copied!"', async () => {
@@ -301,7 +301,7 @@ describe('ClientCreatePage — SecretModal interactions', () => {
     await user.click(copyButtons[1])
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('super-secret-abc')
-    expect(screen.getByRole('button', { name: /copied!/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /copied!/i })).toBeInTheDocument()
   })
 
   it('clicking Done navigates to the client detail page', async () => {
@@ -317,5 +317,223 @@ describe('ClientCreatePage — SecretModal interactions', () => {
     await user.click(screen.getByRole('button', { name: /^done$/i }))
 
     expect(screen.getByText('Client detail page')).toBeInTheDocument()
+  })
+})
+
+const COPY_FAILED = /^Could not copy\. Select the value and copy it by hand\.$/
+
+const openDialog = async (user: ReturnType<typeof userEvent.setup>, clientSecret: string | null) => {
+  vi.mocked(clientApi.createClient).mockResolvedValueOnce({
+    data: { clientId: 'c1', oAuthClientId: 'oauth-c1', clientSecret },
+  } as never)
+  setup()
+  await fillValidForm(user)
+  await user.click(screen.getByRole('button', { name: /register client/i }))
+  await screen.findByRole('heading', { name: 'Client registered' })
+}
+
+describe('ClientCreatePage — SecretModal copy result', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('shows "Copied!" only once the clipboard write has resolved', async () => {
+    const user = userEvent.setup()
+    let resolveWrite = () => {}
+    vi.spyOn(navigator.clipboard, 'writeText').mockReturnValueOnce(
+      new Promise<void>(resolve => { resolveWrite = resolve })
+    )
+    await openDialog(user, null)
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('oauth-c1')
+    expect(screen.queryByRole('button', { name: 'Copied!' })).not.toBeInTheDocument()
+
+    resolveWrite()
+    expect(await screen.findByRole('button', { name: 'Copied!' })).toBeVisible()
+  })
+
+  it('shows an alert in the dialog, no "Copied!" and the full value when the clipboard write rejects', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Write permission denied'))
+    await openDialog(user, 'super-secret-abc')
+
+    await user.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(COPY_FAILED)
+    expect(screen.getByRole('dialog')).toContainElement(alert)
+    expect(screen.queryByRole('button', { name: 'Copied!' })).not.toBeInTheDocument()
+    expect(screen.getByText('super-secret-abc')).toBeVisible()
+  })
+
+  it('shows the same alert and no "Copied!" when the browser has no clipboard', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+    // userEvent.setup() installs a clipboard stub, so it is removed only after that call.
+    const clipboardStub = Object.getOwnPropertyDescriptor(navigator, 'clipboard')!
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+
+    try {
+      await user.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(COPY_FAILED)
+      expect(screen.getByRole('dialog')).toContainElement(alert)
+      expect(screen.queryByRole('button', { name: 'Copied!' })).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', clipboardStub)
+    }
+  })
+
+  it('removes the alert when a later copy succeeds', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('Write permission denied'))
+      .mockResolvedValueOnce(undefined)
+    await openDialog(user, null)
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByRole('button', { name: 'Copied!' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('removes an earlier "Copied!" when copying the other value fails', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText')
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Write permission denied'))
+    await openDialog(user, 'super-secret-abc')
+
+    await user.click(screen.getAllByRole('button', { name: 'Copy' })[0])
+    expect(await screen.findByRole('button', { name: 'Copied!' })).toBeVisible()
+
+    // The first button now reads "Copied!", so the only "Copy" left is the secret's.
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Copied!' })).not.toBeInTheDocument()
+  })
+
+  it('ignores the failure of an earlier copy that settles after a later one succeeded', async () => {
+    const user = userEvent.setup()
+    let rejectFirstWrite: (reason: Error) => void = () => {}
+    vi.spyOn(navigator.clipboard, 'writeText')
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => { rejectFirstWrite = reject }))
+      .mockResolvedValueOnce(undefined)
+    await openDialog(user, 'super-secret-abc')
+
+    const [copyId, copySecret] = screen.getAllByRole('button', { name: 'Copy' })
+    await user.click(copyId)
+    await user.click(copySecret)
+    expect(await screen.findByRole('button', { name: 'Copied!' })).toBe(copySecret)
+
+    await act(async () => { rejectFirstWrite(new Error('Write permission denied')) })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(copySecret).toHaveTextContent('Copied!')
+  })
+})
+
+describe('ClientCreatePage — SecretModal keyboard and focus', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('is a modal dialog named by its heading and described by its paragraph', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(dialog).toHaveAccessibleName('Client registered')
+    expect(dialog).toHaveAccessibleDescription('Save your client secret now — it will not be shown again.')
+  })
+
+  it('puts focus on the dialog itself when it opens', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+
+    expect(screen.getByRole('dialog')).toHaveFocus()
+  })
+
+  it('stays open when Enter is pressed straight after it opens with a secret', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+
+    await user.keyboard('{Enter}')
+
+    expect(screen.queryByText('Client detail page')).not.toBeInTheDocument()
+    expect(screen.getByText('super-secret-abc')).toBeVisible()
+  })
+
+  describe.each([
+    { shown: 'a secret', clientSecret: 'super-secret-abc', copyButtonCount: 2 },
+    { shown: 'no secret', clientSecret: null, copyButtonCount: 1 },
+  ])('with $shown', ({ clientSecret, copyButtonCount }) => {
+    it('moves Tab through every button and from Done back to the first Copy', async () => {
+      const user = userEvent.setup()
+      await openDialog(user, clientSecret)
+      const copyButtons = screen.getAllByRole('button', { name: 'Copy' })
+      expect(copyButtons).toHaveLength(copyButtonCount)
+
+      act(() => { copyButtons[0].focus() })
+      for (const nextButton of [...copyButtons.slice(1), screen.getByRole('button', { name: 'Done' })]) {
+        await user.tab()
+        expect(nextButton).toHaveFocus()
+      }
+
+      await user.tab()
+      expect(copyButtons[0]).toHaveFocus()
+    })
+
+    it('moves Shift+Tab from the first Copy to Done', async () => {
+      const user = userEvent.setup()
+      await openDialog(user, clientSecret)
+
+      act(() => { screen.getAllByRole('button', { name: 'Copy' })[0].focus() })
+      await user.tab({ shift: true })
+
+      expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
+    })
+  })
+
+  it('moves Shift+Tab from the dialog itself to Done', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+    expect(screen.getByRole('dialog')).toHaveFocus()
+
+    await user.tab({ shift: true })
+
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
+  })
+
+  it('keeps focus inside when a value or the overlay is pressed', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+    const dialog = screen.getByRole('dialog')
+
+    await user.click(screen.getByText('super-secret-abc'))
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+    await user.click(screen.getByTestId('dialog-overlay'))
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it('opens the client detail page on Escape when no secret is shown', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, null)
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByText('Client detail page')).toBeInTheDocument()
+  })
+
+  it('stays open on Escape while a secret is shown', async () => {
+    const user = userEvent.setup()
+    await openDialog(user, 'super-secret-abc')
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByRole('heading', { name: 'Client registered' })).toBeVisible()
+    expect(screen.getByText('super-secret-abc')).toBeVisible()
   })
 })
